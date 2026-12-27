@@ -5,3 +5,30 @@ test "local window sends only a confirmed denial then loses authority on revocat
         let _ = exercise("revoked")?
     }
 }
+
+test "endpoint parser handles unix, tcp with token or pairing proof, ssh bridge, and rejects invalid" {
+    let u1 = build_endpoint("/tmp/botd.sock", "", "", "")
+    assert u1 is .Some(.Unix { path }) && path == "/tmp/botd.sock"
+
+    let u2 = build_endpoint("unix:///var/run/botd.sock", "", "", "")
+    assert u2 is .Some(.Unix { path }) && path == "/var/run/botd.sock"
+
+    let t1 = build_endpoint("tcp://10.0.0.5:4141", "tok-123", "proof-abc", "MacBook")
+    assert t1 is .Some(.Tcp { target })
+        && target.host == "10.0.0.5"
+        && target.port == 4141u16
+        && target.token == "tok-123"
+        && target.pair_proof == "proof-abc"
+        && target.pair_device_name == "MacBook"
+
+    let s1 = build_endpoint("ssh://ops@nas.internal", "", "", "")
+    assert s1 is .Some(.Bridge { program, args })
+        && program == "ssh"
+        && args.len() == 3
+        && args[0] == "ops@nas.internal"
+        && args[1] == "botd"
+        && args[2] == "stdio"
+
+    assert build_endpoint("relative/socket.sock", "", "", "") is .None
+    assert build_endpoint("", "", "", "") is .None
+}

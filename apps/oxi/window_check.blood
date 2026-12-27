@@ -20,9 +20,8 @@ fn receive(fd: std.os.Fd, count: u64) -> Vec<botlib.Frame> needs { std.sys.Net, 
     move frames
 }
 
-
-fn activate(link: Mutex<botlib.local.Session>, mut scene: ui.Scene<Msg>, mut s: State, id: ui.Id)
-    needs { std.os.Libc, std.sys.Clock, std.sys.Random } {
+fn activate(link: Mutex<LinkPool>, mut scene: ui.Scene<Msg>, mut s: State, id: ui.Id)
+    needs { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Process } {
     scene.input_with(mut s, .Activate { id }, draw, |mut state, move msg, move cmds| {
         state.input = .Some(move msg)
         move cmds
@@ -33,7 +32,51 @@ fn activate(link: Mutex<botlib.local.Session>, mut scene: ui.Scene<Msg>, mut s: 
     }
 }
 
-fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+/// Build a full multi-host 3-pane Hudson Highlands workspace state driven strictly through
+/// `botlib.client.WorkspaceClient` and `botlib.hosts.HostRegistry` wire frames.
+fn sample_workspace_state() -> State {
+    let s = State { selection: 1, show_nav: true, show_right: true }
+    let w = botlib.client.workspace("workstation", "01960000-0000-7000-8000-000000000101")
+    let _ = w.start()
+    let hello = botlib.frame(r#"{"type":"hello","protocol":1,"server":"workstation","role":"operator","log_id":"01960000-0000-7000-8000-000000000001","heartbeat_ms":10000,"high_water":12}"#)
+    let _ = w.feed(hello.view_of())
+    let shell_snap = botlib.frame(r#"{"type":"snapshot","subscription":1,"sequence":12,"body":{"kind":"shell","projects":[{"id":"01960000-0000-7000-8000-000000000010","title":"botd"},{"id":"01960000-0000-7000-8000-000000000011","title":"oxi"}],"bots":[{"id":"01960000-0000-7000-8000-000000000020","name":"rowan","host":"workstation","role":"lead","description":"Release & workspace coordinator","standing_thread":"01960000-0000-7000-8000-000000000101","online":true},{"id":"01960000-0000-7000-8000-000000000021","name":"kestrel","host":"workstation","role":"peer","description":"Build & verification engineer","standing_thread":"01960000-0000-7000-8000-000000000102","online":true},{"id":"nas-archivist","name":"archivist","host":"nas","role":"worker","description":"Backup & artifact vault on NAS","standing_thread":null,"online":true}],"threads":[{"id":"01960000-0000-7000-8000-000000000101","title":"Highlands Release Cut","project":"01960000-0000-7000-8000-000000000011","bot":"01960000-0000-7000-8000-000000000020","task":null,"profile":"claude","model":{"model":"claude-sonnet-4"},"status":"running","archived":false,"open_decisions":1},{"id":"01960000-0000-7000-8000-000000000103","title":"Dither Pipeline Notes","project":"01960000-0000-7000-8000-000000000011","bot":null,"task":null,"profile":"claude","model":{"model":"claude-sonnet-4"},"status":"idle","archived":false,"open_decisions":0}],"tasks":[{"id":"01960000-0000-7000-8000-000000000201","title":"Verify cross-server artifact mirror","phase":"running","doing":"Syncing release checksums to NAS","needs_user":true,"bot":"archivist","project":"01960000-0000-7000-8000-000000000011","open_decisions":1,"from_bot":"rowan","from_host":"workstation","to_bot":"archivist","to_host":"nas","direction":"cross_server","hops":1},{"id":"01960000-0000-7000-8000-000000000202","title":"Run Bayer dither PNG verification","phase":"queued","doing":"Waiting on macOS headless render","needs_user":false,"bot":"kestrel","project":"01960000-0000-7000-8000-000000000011","open_decisions":0,"from_bot":"rowan","from_host":"workstation","to_bot":"kestrel","to_host":"workstation","direction":"lateral","hops":1}],"decisions":[],"agent_decisions":[]}}"#)
+    let _ = w.feed(shell_snap.view_of())
+    let thread_snap = botlib.frame(r#"{"type":"snapshot","subscription":2,"sequence":12,"body":{"kind":"thread","stream":{"id":"01960000-0000-7000-8000-000000000101","version":4,"thread":{"id":"01960000-0000-7000-8000-000000000101","title":"Highlands Release Cut","model":{"model":"claude-sonnet-4"},"permission_mode":"approval_required","archived":false,"role":{"bot":"rowan","task":null},"turns":[{"id":"u1","state":{"phase":"running"}}],"items":[{"id":"01960000-0000-7000-8000-000000000301","turn":"u1","content":{"user_message":{"text":"Prepare the Hudson Highlands build and hand off archive mirroring to archivist@nas."}},"outcome":{"status":"completed"}},{"id":"01960000-0000-7000-8000-000000000302","turn":"u1","content":{"harness":{"kind":"text","text":"Bayer 4x4/8x8 dither bands verified against botlib.highlands stops. Cross-server handoff queued for archivist@nas."}},"outcome":{"status":"completed"}},{"id":"01960000-0000-7000-8000-000000000303","turn":"u1","content":{"harness":{"kind":"command","command":"sh ./review-mac.sh"}},"outcome":{"status":"completed"}}],"requests":[{"id":"r-deploy","turn":"u1","details":{"kind":"approval","summary":"Approve cross-server handoff to archivist@nas","options":[{"id":"allow_once","label":"Allow once"},{"id":"deny","label":"Deny"}]}}],"decisions":[{"id":"d-note","state":"open","question":"Include iOS staticlib in this cut?","options":["Yes","Defer"]}]}}}}"#)
+    let _ = w.feed(thread_snap.view_of())
+    let primed_ev = botlib.frame(r#"{"type":"event","subscription":2,"sequence":13,"previous":12,"body":{"kind":"thread","version":5,"event":{"type":"turn_primed","turn":"u1","decision_id":"mem-dec-42","context_hash":"hh-9f2a","item_count":7,"degraded":false}}}"#)
+    let _ = w.feed(primed_ev.view_of())
+    let stream_delta = botlib.frame(r#"{"type":"delta","subscription":2,"delta":{"thread":"01960000-0000-7000-8000-000000000101","item":"i-live","turn":"u1","channel":"text","text":"Awaiting operator approval before dispatching NAS mirror..."}}"#)
+    let _ = w.feed(stream_delta.view_of())
+
+    sync_workspace_projection(
+        mut s,
+        "workstation",
+        "workstation",
+        .Unix { path: "/tmp/botd-workstation.sock" },
+        w,
+    )
+
+    // Register a second remote NAS host into the multi-host HostRegistry so the left rail shows multi-host federation.
+    let _ = s.registry.register(botlib.hosts.HostConfig {
+        alias: "nas",
+        role: "nas",
+        endpoint: .Tcp { target: botlib.transport.TcpEndpoint { host: "10.0.0.5", port: 4141 } },
+    })
+    let nas_client = botlib.client.shell("nas")
+    let _ = nas_client.start()
+    let nas_hello = botlib.frame(r#"{"type":"hello","protocol":1,"server":"nas","role":"operator","log_id":"01960000-0000-7000-8000-000000000002","heartbeat_ms":10000}"#)
+    let _ = nas_client.feed(nas_hello.view_of())
+    let nas_snap = botlib.frame(r#"{"type":"snapshot","subscription":1,"sequence":4,"body":{"kind":"shell","projects":[],"bots":[{"id":"01960000-0000-7000-8000-000000000099","name":"archivist","host":"nas","role":"worker","description":"NAS cold-storage & verification vault","standing_thread":"01960000-0000-7000-8000-000000000199","online":true}],"threads":[],"tasks":[],"decisions":[],"agent_decisions":[]}}"#)
+    let _ = nas_client.feed(nas_snap.view_of())
+    let _ = s.registry.sync_client("nas", nas_client)
+    move s
+}
+
+fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Process } fails { std.sys.IoError } {
+    if stage == "workspace" {
+        return sample_workspace_state()
+    }
     std.sys.Stdio.eprintln("Oxi check · private socket directory")
     // Darwin's per-test root can exceed sockaddr_un before the socket leaf.
     let dir = if std.os.target() is .MacOs {
@@ -41,7 +84,6 @@ fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdi
     } else { std.r#test.TempDir.with_prefix("oxi")? }
     defer dir.close_quiet()
     let path = std.path.join(dir.path(), "s")
-    // TempDir is private. Avoid an extra staging path on Darwin.
     assert path.len() < 104
     std.sys.Stdio.eprintln("Oxi check · listen")
     let listener = std.sys.Unix.listen(path, 1)?
@@ -52,14 +94,14 @@ fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdi
     let _ = on(link, mut s, .Connect, ui.Cmds.new<Msg>())
     assert !s.online && !s.client.live
     if stage == "offline" { return move s }
-    let scene = ui.Scene.open<Msg>(128, 980.0, 700.0)
+    let scene = ui.Scene.open<Msg>(512, 1280.0, 800.0)
     let shell = ui.FakeShell {}
-    let settings = ui.key("root").child("settings")
+    let settings = ui.key("root").child("workspace").child("center").child("welcome").child("settings")
     scene.invalidate()
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let _ = on(link, mut s, .Path(path.clone()), ui.Cmds.new<Msg>())
-    assert scene.control(settings.child("connect")) is .Some(_)
-    activate(link, mut scene, mut s, settings.child("connect"))
+    assert scene.control(settings.child("connect-actions").child("connect")) is .Some(_)
+    activate(link, mut scene, mut s, settings.child("connect-actions").child("connect"))
     assert s.online
     std.sys.Stdio.eprintln("Oxi check · accept")
     let server = std.sys.Unix.accept(listener)?
@@ -84,7 +126,7 @@ fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdi
     let _ = on(link, mut s, .Confirm(review.clone()), ui.Cmds.new<Msg>())
     scene.invalidate()
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let panel = ui.key("root").child("history").child("review-r")
+    let panel = ui.key("root").child("workspace").child("center").child("history").child("review-r")
     assert scene.control(panel.child("option-deny")) is .Some(_)
     activate(link, mut scene, mut s, panel.child("option-deny"))
     assert s.review is .Some(_)
@@ -92,8 +134,8 @@ fn exercise(stage: str) -> State needs { std.sys.Net, std.sys.Unix, std.sys.Stdi
     scene.invalidate()
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert std.os.term_poll(server.borrow().raw_fd(), std.os.POLLIN, 0) == 0
-    assert scene.control(panel.child("confirm")) is .Some(_)
-    activate(link, mut scene, mut s, panel.child("confirm"))
+    assert scene.control(panel.child("confirm-row").child("confirm")) is .Some(_)
+    activate(link, mut scene, mut s, panel.child("confirm-row").child("confirm"))
     let _ = on(link, mut s, .Confirm(move review), ui.Cmds.new<Msg>())
     std.sys.Stdio.eprintln("Oxi check · receive")
     let answer = receive(server, 1)?
@@ -115,15 +157,16 @@ fn sample() -> str {
 }
 
 /// Dedicated headless entry. The app never selects this path.
-pub fn check_window() -> u8 needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random, ui.WindowHost } {
+pub fn check_window() -> u8 needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Process, ui.WindowHost } {
     if (std.sys.Env.arg(0) ?? "") != "--headless-render" { return 2 }
-    let stage = std.sys.Env.var("OXI_FRAME") ?? "review"
+    let stage = std.sys.Env.var("OXI_FRAME") ?? "workspace"
     let .Ok(s) = try exercise(stage) else { return 3 }
-    let width = if stage == "offline" { 420.0f32 } else { 980.0f32 }
-    let sh = ui.Window.open(width, 700.0, "Oxi", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    let width = if stage == "offline" { 420.0f32 } else { 1280.0f32 }
+    let height = if stage == "offline" { 700.0f32 } else { 800.0f32 }
+    let sh = ui.Window.open(width, height, "Oxi", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 4 }
     defer sh.close()
-    let w = ui.Scene.open<Msg>(128, width, 700.0)
+    let w = ui.Scene.open<Msg>(512, width, height)
     let kind = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     if kind is .Idle { return 5 }
     let _ = sh.present_offscreen(mut w, kind, w.wants_frame())
@@ -131,7 +174,7 @@ pub fn check_window() -> u8 needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, st
     0
 }
 
-pub fn inspect_session(path: str, thread: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub fn inspect_session(path: str, thread: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Process } {
     let link = new_link()
     defer shutdown(move link)
     let s = State { path: path.clone(), target: thread.clone(), bot: false }
@@ -148,10 +191,10 @@ pub fn inspect_session(path: str, thread: str) -> u8 needs { std.os.Libc, std.sy
         if !writable(s.client) || s.client.thread != thread || s.client.title != "Hudson" { return 5 }
         if attempt == 1 && cursor != s.client.sequence { return 6 }
         cursor = s.client.sequence
-        let scene = ui.Scene.open<Msg>(128, 980.0, 700.0)
+        let scene = ui.Scene.open<Msg>(512, 1280.0, 800.0)
         let shell = ui.FakeShell {}
         let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-        assert scene.control(ui.key("root").child("composer").child("send")) is .Some(_)
+        assert scene.control(ui.key("root").child("workspace").child("center").child("composer").child("send")) is .Some(_)
         disconnect(link, mut s, "Disconnected")
     }
     std.sys.Stdio.eprintln("Oxi · Hudson reopened at sequence $cursor")

@@ -1,172 +1,734 @@
 namespace oxi
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let base = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(18.0) })
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(14.0) })
-    let accent = ui.Color.from_rgb(0xff6359, 1.0)
-    let heading = v.style(ui.Style { font: ui.Font.sized(19.0, 0), color: .Some(t.text) })
-    let hint = v.style(ui.Style { font: ui.Font.sized(12.0, 0), color: .Some(ui.Color.from_rgb(0xb7b5bd, 1.0)) })
-    let primary = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0xb32b35, 1.0)), radius: 7.0, pad: ui.Insets.xy(14.0, 7.0),
-        hover_bg: .Some(ui.Color.from_rgb(0xce3740, 1.0))
-    })
-    let mark = v.style(ui.Style { bg: .Some(accent) })
+priv fn host_state_label(st: botlib.hosts.ConnectionState) -> str {
+    match st {
+        .Connected => "online",
+        .Connecting => "syncing",
+        .Error => "error",
+        .Disconnected => "offline",
+    }
+}
+
+priv fn active_shell_client(s: State) -> botlib.client.Client {
+    if s.catalog && s.online { s.client.clone() } else { s.shell_client.clone() }
+}
+
+priv fn active_host_entry(s: State) -> Option<botlib.hosts.HostEntry> {
+    if !s.active_host.is_empty() {
+        if s.registry.find(s.active_host) is .Some(entry) { return .Some(entry) }
+    }
+    if !s.registry.hosts.is_empty() { return .Some(s.registry.hosts[0].clone()) }
+    .None
+}
+
+priv fn journal_lines(raw: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let entries = botlib.field(raw, "journal")
+    if entries.is_array() {
+        for i in 0..entries.len() {
+            let row = entries.at(i) ?? .Null
+            let kind = botlib.text(row, "kind")
+            let note = if !botlib.text(row, "text").is_empty() {
+                botlib.text(row, "text")
+            } else if !botlib.text(row, "summary").is_empty() {
+                botlib.text(row, "summary")
+            } else {
+                botlib.text(row, "note")
+            }
+            if !kind.is_empty() || !note.is_empty() {
+                out.push(if kind.is_empty() { note } else if note.is_empty() { kind } else { "$kind · $note" })
+            }
+        }
+    }
+    out
+}
+
+priv fn draw_topbar(s: State, st: HighlandsStyles, vw: f32, compact: bool, mut v: ui.View<Msg>) {
+    let band_w = std.num.max<f32>(200.0, vw - 20.0)
+    dither_accent_strip(mut v, "top-dither", band_w, 6.0, botlib.highlands.ramp_crimson())
+    let pending_total = s.registry.pending_decision_count() + s.client.pending.len()
+    let connected_hosts = s.registry.connected_count()
+    v.row("bar", ui.Box { gap: 10.0, style: st.topbar }) { mut v =>
+        v.col("mark", ui.Box { w: .Fixed(18.0), gap: 2.0 }) { mut v =>
+            v.rect("cap", ui.Box { w: .Fixed(10.0), h: .Fixed(4.0), style: st.mark_bright })
+            v.rect("pulse", ui.Box { w: .Fixed(18.0), h: .Fixed(5.0), style: st.mark_mid })
+            v.rect("base", ui.Box { w: .Fixed(13.0), h: .Fixed(4.0), style: st.mark_deep })
+        }
+        v.text("brand", "Oxi", st.title_lg)
+        let host_badge = if connected_hosts > 0 {
+            "$connected_hosts host(s) · ${s.status}"
+        } else {
+            s.status.clone()
+        }
+        v.text_box("status", host_badge, .Fill, .Hug, st.muted)
+        if pending_total > 0 {
+            v.text("pending-badge", "$pending_total pending", st.badge_warn)
+        }
+        if !compact {
+            v.button_box("toggle-nav", if s.show_nav { "Hide Nav" } else { "Nav" }, .Fixed(86.0), .Fixed(30.0), st.btn_tab, .ToggleNavRail)
+            v.button_box("toggle-right", if s.show_right { "Hide Tasks" } else { "Tasks" }, .Fixed(96.0), .Fixed(30.0), st.btn_tab, .ToggleRightRail)
+        }
+        v.button_box("add-host-btn", if s.show_add_host { "Close Host" } else { "+ Host" }, .Fixed(94.0), .Fixed(30.0), st.btn_secondary, .ToggleAddHost)
+        if s.online {
+            v.button_box("disconnect", "Disconnect", .Fixed(104.0), .Fixed(30.0), st.btn_danger, .Disconnect)
+        }
+    }
+    if compact {
+        v.row("compact-tabs", ui.Box { gap: 6.0 }) { mut v =>
+            let s_nav = if s.compact_pane == .Nav { st.btn_tab_active } else { st.btn_tab }
+            let s_thr = if s.compact_pane == .Thread { st.btn_tab_active } else { st.btn_tab }
+            let s_tsk = if s.compact_pane == .Tasks { st.btn_tab_active } else { st.btn_tab }
+            v.button_box("tab-nav", "Hosts & Bots", .Fill, .Fixed(30.0), s_nav, .SetCompactPane(.Nav))
+            v.button_box("tab-thread", "Thread", .Fill, .Fixed(30.0), s_thr, .SetCompactPane(.Thread))
+            v.button_box("tab-tasks", "Tasks & Handoffs", .Fill, .Fixed(30.0), s_tsk, .SetCompactPane(.Tasks))
+        }
+    }
+}
+
+priv fn draw_add_host_form(s: State, st: HighlandsStyles, key: str, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { style: st.card_active, gap: 8.0 }) { mut v =>
+        v.text("hdr", "CONNECT / ADD BOTD HOST", st.section_hdr)
+        v.label_styled("Alias & Role (workstation | nas | cloud | company)", st.muted)
+        v.row("alias-row", ui.Box { gap: 6.0 }) { mut v =>
+            v.field("alias", "Host alias", s.host_alias, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .HostAlias(move x))
+            v.field("role", "Role", s.host_role, ui.FieldSpec { w: .Fixed(110.0), h: .Fixed(32.0) }, |move x| .HostRole(move x))
+        }
+        v.label_styled("Endpoint (/path/botd.sock, unix:///, tcp://host:port, ssh://host)", st.muted)
+        v.field("path", "Endpoint URI or socket path", s.path, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .Path(move x))
+        v.row("auth-row", ui.Box { gap: 6.0 }) { mut v =>
+            v.field("token", "Bearer token (optional)", s.host_token, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .HostToken(move x))
+            v.field("pair", "Pairing proof (optional)", s.host_pair_code, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .HostPairCode(move x))
+        }
+        v.row("host-actions", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_box("add-host", "Add & Connect Host", .Fill, .Fixed(34.0), st.btn_primary, .AddHost)
+            v.button_box("inventory", "Browse Shell", .Fixed(116.0), .Fixed(34.0), st.btn_secondary, .Inventory)
+        }
+    }
+}
+
+priv fn draw_left_nav(s: State, st: HighlandsStyles, rail_w: f32, mut v: ui.View<Msg>) {
+    let div_w = std.num.max<f32>(160.0, rail_w - 24.0)
+    let sh = active_shell_client(s)
+    v.scroll("nav", ui.Box { w: if rail_w > 0.0 { .Fixed(rail_w) } else { .Fill }, h: .Fill, style: st.rail, gap: 10.0 }) { mut v =>
+        // 1. CONNECTED HOSTS
+        v.row("hosts-hdr", ui.Box { gap: 6.0 }) { mut v =>
+            v.text_box("lbl", "HOSTS", .Fill, .Hug, st.section_hdr)
+            v.button_box("new-host", if s.show_add_host { "−" } else { "+ Add" }, .Fixed(58.0), .Fixed(26.0), st.btn_tab, .ToggleAddHost)
+        }
+        if s.show_add_host {
+            draw_add_host_form(s, st, "add-host-inline", mut v)
+        }
+        if s.registry.hosts.is_empty() {
+            v.label_styled("No hosts registered yet. Add a local socket, TCP, or SSH host.", st.muted)
+        } else {
+            for h in s.registry.hosts {
+                let is_active = h.alias == s.active_host
+                let btn_st = if is_active { st.btn_selected } else { st.btn_secondary }
+                let st_txt = host_state_label(h.state)
+                v.col("host-${h.alias}", ui.Box { gap: 4.0, style: if is_active { st.card_active } else { st.card } }) { mut v =>
+                    v.row("row", ui.Box { gap: 6.0 }) { mut v =>
+                        let marker = if h.state == .Connected { "●" } else if h.state == .Connecting { "◐" } else { "○" }
+                        v.button_box("select", "$marker ${h.alias}", .Fill, .Fixed(30.0), btn_st, .SelectHost(h.alias.clone()))
+                        v.text("role", h.role, st.badge_role)
+                    }
+                    v.label_styled("$st_txt · ${h.bots.len()} bots · ${h.tasks.len()} tasks", st.muted)
+                    if !h.error.is_empty() {
+                        v.label_styled(h.error, st.badge_err)
+                    }
+                }
+            }
+        }
+
+        dither_divider(mut v, "div-bots", div_w)
+
+        // 2. VISIBLE FEDERATED BOTS
+        let fed_bots = s.registry.federated_bots()
+        v.text_box("bots-hdr", "FEDERATED BOTS (${fed_bots.len()})", .Fill, .Hug, st.section_hdr)
+        if fed_bots.is_empty() {
+            v.label_styled("Connect a host to discover local & remote federated bots.", st.muted)
+        } else {
+            for fb in fed_bots {
+                let b = fb.bot
+                let dot = if b.online { "●" } else { "○" }
+                let role_tag = if b.role.is_empty() { "peer" } else { b.role.clone() }
+                let host_tag = if b.host.is_empty() { fb.host_alias.clone() } else { b.host.clone() }
+                v.col("bot-${fb.host_alias}-${b.name}", ui.Box { gap: 4.0, style: st.card }) { mut v =>
+                    v.row("top", ui.Box { gap: 6.0 }) { mut v =>
+                        v.button_box(
+                            "open",
+                            "$dot ${b.name}@$host_tag",
+                            .Fill,
+                            .Fixed(30.0),
+                            st.btn_secondary,
+                            .OpenFederatedBot(fb.host_alias.clone(), b.name.clone(), b.standing_thread.clone()),
+                        )
+                        v.text("role", role_tag, st.badge_role)
+                    }
+                    if !b.description.is_empty() {
+                        v.label_styled(b.description, st.muted)
+                    }
+                }
+            }
+        }
+
+        dither_divider(mut v, "div-projects", div_w)
+
+        // 3. PROJECTS
+        let host_entry = active_host_entry(s)
+        v.row("proj-hdr", ui.Box { gap: 6.0 }) { mut v =>
+            v.text_box("lbl", "PROJECTS", .Fill, .Hug, st.section_hdr)
+            v.button_box("new-proj", if s.show_new_project { "−" } else { "+ New" }, .Fixed(58.0), .Fixed(26.0), st.btn_tab, .ToggleNewProject)
+        }
+        if s.show_new_project {
+            v.col("new-project-form", ui.Box { style: st.card_active, gap: 6.0 }) { mut v =>
+                v.field("ptitle", "Project title", s.new_project_title, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .NewProjectTitle(move x))
+                v.field("proot", "Root path (/path/to/repo)", s.new_project_root, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .NewProjectRoot(move x))
+                v.button_box("create-proj", "Create Project", .Fill, .Fixed(30.0), st.btn_primary, .CreateProject(s.selection, sh.epoch))
+            }
+        }
+        let projects: Vec<botlib.client.Project> = match host_entry {
+            .Some(he) => he.projects.clone(),
+            .None => sh.projects.clone(),
+        }
+        if projects.is_empty() {
+            v.label_styled("No projects on active host", st.muted)
+        } else {
+            for p in projects {
+                let selected = p.id == s.project
+                let label = if selected { "✓ ${p.title}" } else { p.title.clone() }
+                v.button_box("project-${p.id}", label, .Fill, .Fixed(30.0), if selected { st.btn_selected } else { st.btn_secondary }, .Project(p.id.clone()))
+            }
+        }
+
+        dither_divider(mut v, "div-sessions", div_w)
+
+        // 4. SESSIONS & THREADS
+        v.row("sess-hdr", ui.Box { gap: 6.0 }) { mut v =>
+            v.text_box("lbl", "SESSIONS & THREADS", .Fill, .Hug, st.section_hdr)
+            v.button_box("new-sess", if s.show_new_session { "−" } else { "+ New" }, .Fixed(58.0), .Fixed(26.0), st.btn_tab, .ToggleNewSession)
+        }
+        if s.show_new_session {
+            v.col("new-session-form", ui.Box { style: st.card_active, gap: 6.0 }) { mut v =>
+                if s.project.is_empty() {
+                    v.label_styled("Select a project above first.", st.muted)
+                }
+                v.field("title", "Session title", s.title, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .Title(move x))
+                v.field("profile", "Profile (e.g. claude)", s.profile, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .Profile(move x))
+                v.field("model", "Model", s.model, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .Model(move x))
+                v.field("perm", "Permission mode", s.permission_mode, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .PermMode(move x))
+                if !s.project.is_empty() && !s.profile.trim().is_empty() && !s.model.trim().is_empty() {
+                    v.button_box("create", "Create Session", .Fill, .Fixed(32.0), st.btn_primary, .Create(s.selection, sh.epoch))
+                }
+            }
+        }
+        let threads: Vec<botlib.client.Thread> = match host_entry {
+            .Some(he) => he.threads.clone(),
+            .None => sh.threads.clone(),
+        }
+        let host_for_open = if !s.active_host.is_empty() { s.active_host.clone() } else { "local" }
+        if threads.is_empty() {
+            v.label_styled("No sessions or threads yet", st.muted)
+        } else {
+            for row in threads {
+                if !s.project.is_empty() && row.project != s.project { continue }
+                let title = if row.title.is_empty() { row.id.clone() } else { row.title.clone() }
+                let tag = if !row.task.is_empty() {
+                    "task"
+                } else if !row.bot.is_empty() {
+                    "bot"
+                } else {
+                    "session"
+                }
+                let is_open = s.client.thread == row.id && s.client.live
+                let btn_st = if is_open { st.btn_selected } else { st.btn_secondary }
+                let open_msg: Msg = if s.catalog && s.online && row.bot.is_empty() && row.task.is_empty() {
+                    .Reopen(s.selection, s.client.epoch, row.id.clone())
+                } else {
+                    .OpenThread(host_for_open.clone(), row.id.clone())
+                }
+                v.col("thread-${row.id}", ui.Box { gap: 3.0 }) { mut v =>
+                    v.button_box("open", "$title", .Fill, .Fixed(30.0), btn_st, open_msg)
+                    let dec_str = if row.open_decisions > 0 { " · ${row.open_decisions} pending" } else { "" }
+                    v.label_styled("$tag · ${row.status} · ${row.model}$dec_str", st.muted)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_priming_badge(c: botlib.client.Client, st: HighlandsStyles, mut v: ui.View<Msg>) {
+    if c.last_priming is .Some(p) {
+        if p.degraded {
+            let warn = if p.warning.is_empty() { "unavailable" } else { p.warning.clone() }
+            v.text("priming-badge", "Memory degraded · $warn", st.badge_warn)
+        } else {
+            v.text("priming-badge", "Memory primed · ${p.item_count} items", st.badge_ok)
+        }
+    }
+}
+
+priv fn draw_approval_cards(s: State, c: botlib.client.Client, st: HighlandsStyles, center_w: f32, mut v: ui.View<Msg>) {
+    let strip_w = std.num.max<f32>(180.0, center_w - 56.0)
+    for request in c.pending {
+        v.col("review-${request.id}", ui.Box { style: st.card_alert, gap: 8.0 }) { mut v =>
+            dither_accent_strip(mut v, "accent", strip_w, 4.0, botlib.highlands.ramp_crimson())
+            v.row("hdr", ui.Box { gap: 8.0 }) { mut v =>
+                let kind_lbl = if request.agent { "AGENT DECISION" } else { "HARNESS APPROVAL" }
+                v.text("kind", kind_lbl, st.badge_warn)
+                if !request.turn.is_empty() {
+                    v.text("turn", "Turn ${request.turn}", st.muted)
+                }
+            }
+            v.text_box("summary", request.summary, .Fill, .Hug, st.title_md)
+            if s.details {
+                v.text_box("payload", request.details, .Fill, .Hug, st.tool_bubble)
+            } else {
+                v.label_styled("Review the action before confirming. Open Activity for exact wire payload.", st.muted)
+            }
+            if writable(c) {
+                // Multi-option choices (harness approval OR agent decision choices)
+                for choice in request.options {
+                    let action = Review {
+                        selection: s.selection,
+                        epoch: c.epoch,
+                        request: request.id.clone(),
+                        option: choice.id.clone(),
+                    }
+                    if s.review is .Some(current) {
+                        if current == action {
+                            v.row("confirm-row", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_box("confirm", "Confirm · ${choice.label}", .Fill, .Fixed(34.0), st.btn_primary, .Confirm(move action))
+                                v.button_box("back", "Go back", .Fixed(104.0), .Fixed(34.0), st.btn_secondary, .Back)
+                            }
+                        }
+                    } else {
+                        v.button_box("option-${choice.id}", choice.label, .Fill, .Fixed(34.0), st.btn_secondary, .Choose(move action))
+                    }
+                }
+                // Free-text agent decision reply (supported for all agent decisions)
+                if request.agent {
+                    let text_pending = match s.review {
+                        .Some(current) => current.request == request.id && !current.free_text.is_empty() && current.option.is_empty(),
+                        .None => false,
+                    }
+                    if text_pending {
+                        if s.review is .Some(current) {
+                            v.label_styled("Confirm free-text decision: \"${current.free_text}\"", st.body_bright)
+                            v.row("confirm-text-row", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_box("confirm-text", "Confirm Reply", .Fill, .Fixed(34.0), st.btn_primary, .Confirm(current.clone()))
+                                v.button_box("back-text", "Go back", .Fixed(104.0), .Fixed(34.0), st.btn_secondary, .Back)
+                            }
+                        }
+                    } else if s.review is .None {
+                        v.row("reply-row", ui.Box { gap: 8.0 }) { mut v =>
+                            v.field("reply-input", "Free-text decision reply...", s.decision_text, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .DecisionReply(move x))
+                            v.button_box("review-reply", "Review Reply", .Fixed(124.0), .Fixed(34.0), st.btn_primary, .ReviewTextDecision(s.selection, c.epoch, request.id.clone()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_center_pane(s: State, st: HighlandsStyles, center_w: f32, mut v: ui.View<Msg>) {
     let c = s.client
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: base }) { mut v =>
-        v.row("bar", ui.Box { gap: 10.0 }) { mut v =>
-            v.col("mark", ui.Box { w: .Fixed(20.0), gap: 2.0 }) { mut v =>
-                v.rect("cap", ui.Box { w: .Fixed(10.0), h: .Fixed(5.0), style: mark })
-                v.rect("pulse", ui.Box { w: .Fixed(20.0), h: .Fixed(6.0), style: mark })
-                v.rect("base", ui.Box { w: .Fixed(14.0), h: .Fixed(5.0), style: mark })
-            }
-            v.text("brand", "Oxi", heading)
-            v.text_box("status", s.status, .Fill, .Hug, hint)
-            if s.online {
-                v.button_box("disconnect", "Disconnect", .Fixed(132.0), .Fixed(36.0), ui.StyleId.none(), .Disconnect)
-            } else {
-                v.button_box("settings", "Hosts", .Fixed(96.0), .Fixed(36.0), ui.StyleId.none(), .Settings)
-            }
-        }
+    let hero_w = std.num.max<f32>(240.0, center_w - 32.0)
+    v.col("center", ui.Box { w: .Fill, h: .Fill, style: st.pane, gap: 10.0 }) { mut v =>
         if !c.unknown.is_empty() {
-            v.label("Verify command ${c.unknown} on the original host. Writes are paused.")
-        }
-        if !s.online {
-            if s.settings && c.unknown.is_empty() {
-                v.col("settings", ui.Box { style: card, gap: 10.0 }) { mut v =>
-                    v.text("title", "Connect to botd", heading)
-                    v.label("Local socket")
-                    v.field("path", "Local botd socket path", s.path, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .Path(move x))
-                    v.button_box("inventory", "Browse bots and sessions", .Fixed(264.0), .Fixed(36.0), ui.StyleId.none(), .Inventory)
-                    v.row("mode", ui.Box { gap: 12.0 }) { mut v =>
-                        v.label(if s.bot { "Bot name" } else { "Thread ID" })
-                        v.button_box("switch", if s.bot { "Use thread ID" } else { "Use bot name" }, .Fixed(160.0), .Fixed(36.0), ui.StyleId.none(), .Mode)
-                    }
-                    v.field("target", if s.bot { "Bot name" } else { "Thread ID" }, s.target, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .Target(move x))
-                    v.button_box("connect", "Connect", .Fixed(128.0), .Fixed(36.0), primary, .Connect)
-                }
-            } else {
-                v.label("${s.target}  ·  ${s.path}")
-                v.button_box("resume", "Reconnect", .Fixed(132.0), .Fixed(36.0), ui.StyleId.none(), .Connect)
+            v.col("uncertain", ui.Box { style: st.card_alert, gap: 4.0 }) { mut v =>
+                v.text("msg", "Verify command ${c.unknown} on the original host. Writes are paused.", st.body_bright)
             }
         }
-        if !c.error.is_empty() { v.label("Host error · ${c.error}") }
-        if c.live && s.catalog {
-            v.text("server", c.host.server, heading)
-            v.scroll("inventory", ui.Box { h: .Fill, style: card, gap: 10.0 }) { mut v =>
-                v.text("bots", "Bots", heading)
-                for bot in c.bots {
-                    v.button_box("bot-${bot.id}", bot.name, .Fill, .Fixed(36.0), ui.StyleId.none(), .Bot(s.selection, c.epoch, bot.name.clone()))
-                    v.label_styled(bot.description, hint)
+        if !c.error.is_empty() {
+            v.text("host-error", "Host error · ${c.error}", st.badge_err)
+        }
+
+        if !s.online || !c.live || s.catalog {
+            // Empty / connection / shell overview state with deterministic Hudson Highlands skyline hero
+            v.scroll("welcome", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+                highlands_skyline_hero(mut v, "skyline-hero", hero_w, 136.0)
+                v.row("hero-title-row", ui.Box { gap: 8.0 }) { mut v =>
+                    v.text("hero-title", "Hudson Highlands · Multi-Host Bot Workspace", st.title_lg)
                 }
-                v.text("sessions", "Sessions", heading)
-                for row in c.threads {
-                    if row.bot.is_empty() && row.task.is_empty() {
-                        let title = if row.title.is_empty() { row.id.clone() } else { row.title.clone() }
-                        v.button_box("session-${row.id}", title, .Fill, .Fixed(36.0), ui.StyleId.none(), .Reopen(s.selection, c.epoch, row.id.clone()))
-                        v.label_styled("${row.status}  ·  ${row.profile}  ·  ${row.model}", hint)
-                    } else if !row.task.is_empty() {
-                        v.label("${row.title}  ·  ${row.status}")
-                        v.label_styled("Task ${row.task}  ·  ${row.open_decisions} pending", hint)
+                v.label_styled("Connect local, NAS, cloud, or company botd daemons exclusively over botlib Wire v1.", st.muted)
+                if !s.online {
+                    if s.settings && c.unknown.is_empty() {
+                        v.col("settings", ui.Box { style: st.card, gap: 10.0 }) { mut v =>
+                            v.text("title", "Quick Connect to botd", st.title_md)
+                            v.label_styled("Endpoint (/path/to/botd.sock, unix:///, tcp://host:port, ssh://host)", st.muted)
+                            v.field("path", "Daemon socket or URI", s.path, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .Path(move x))
+                            v.row("quick-auth", ui.Box { gap: 8.0 }) { mut v =>
+                                v.field("token", "Bearer token (TCP)", s.host_token, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .HostToken(move x))
+                                v.field("pair", "Pairing proof (TCP)", s.host_pair_code, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .HostPairCode(move x))
+                            }
+                            v.row("mode", ui.Box { gap: 10.0 }) { mut v =>
+                                v.label_styled(if s.bot { "Target: Bot name" } else { "Target: Thread ID" }, st.body)
+                                v.button_box("switch", if s.bot { "Use Thread ID" } else { "Use Bot Name" }, .Fixed(132.0), .Fixed(32.0), st.btn_secondary, .Mode)
+                            }
+                            v.field("target", if s.bot { "Bot name" } else { "Thread ID" }, s.target, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .Target(move x))
+                            v.row("connect-actions", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_box("connect", "Connect", .Fill, .Fixed(36.0), st.btn_primary, .Connect)
+                                v.button_box("add-host", "+ Multi-Host", .Fill, .Fixed(36.0), st.btn_secondary, .AddHost)
+                                v.button_box("inventory", "Shell", .Fixed(76.0), .Fixed(36.0), st.btn_secondary, .Inventory)
+                            }
+                        }
+                    } else {
+                        v.label_styled("${s.target}  ·  ${s.path}", st.body)
+                        v.button_box("resume", "Reconnect", .Fixed(132.0), .Fixed(36.0), st.btn_primary, .Connect)
+                    }
+                } else if s.catalog && c.live {
+                    v.col("catalog-summary", ui.Box { style: st.card, gap: 8.0 }) { mut v =>
+                        v.text("srv", "Connected Host · ${c.host.server}", st.title_md)
+                        v.label_styled("${c.bots.len()} bots · ${c.projects.len()} projects · ${c.threads.len()} threads · ${c.tasks.len()} tasks", st.body)
+                        v.label_styled("Pick a federated bot or session from the left rail to open its live conversation.", st.muted)
                     }
                 }
-                v.text("new", "New session", heading)
-                if c.projects.is_empty() { v.label("No projects available") }
-                for p in c.projects {
-                    let name = if p.id == s.project { "✓  ${p.title}" } else { p.title.clone() }
-                    v.button_box("project-${p.id}", name, .Fill, .Fixed(36.0), ui.StyleId.none(), .Project(p.id.clone()))
+            }
+        } else {
+            // LIVE ACTIVE THREAD VIEW
+            dither_accent_strip(mut v, "thread-dither", hero_w, 4.0, botlib.highlands.ramp_sky())
+            v.row("thread-hdr", ui.Box { gap: 8.0 }) { mut v =>
+                let thread_title = if c.title.is_empty() { c.thread.clone() } else { c.title.clone() }
+                v.text_box("title", thread_title, .Fill, .Hug, st.title_lg)
+                v.button_box("rename-btn", "Rename", .Fixed(74.0), .Fixed(28.0), st.btn_tab, .ToggleRename)
+                v.button_box("archive-btn", if c.archived { "Unarchive" } else { "Archive" }, .Fixed(78.0), .Fixed(28.0), st.btn_tab, .ToggleArchive(s.selection, c.epoch))
+                v.button_box("details", if s.details { "Transcript" } else { "Activity" }, .Fixed(86.0), .Fixed(28.0), st.btn_tab_active, .Details)
+            }
+            v.row("thread-badges", ui.Box { gap: 6.0 }) { mut v =>
+                let host_name = if !c.host.server.is_empty() { c.host.server.clone() } else { s.active_host.clone() }
+                let bot_tag = if !c.contact.bot.is_empty() {
+                    "bot:${c.contact.bot}@$host_name"
+                } else {
+                    "session@$host_name"
                 }
-                if !s.project.is_empty() {
-                    v.label("Title")
-                    v.field("title", "Session title", s.title, ui.FieldSpec { w: .Fill }, |move x| .Title(move x))
-                    v.label("Profile")
-                    v.field("profile", "Profile", s.profile, ui.FieldSpec { w: .Fill }, |move x| .Profile(move x))
-                    v.label("Model")
-                    v.field("model", "Model", s.model, ui.FieldSpec { w: .Fill }, |move x| .Model(move x))
-                    if !s.profile.trim().is_empty() && !s.model.trim().is_empty() && c.inflight.is_empty() && c.unknown.is_empty() {
-                        v.button_box("create", "Create session", .Fixed(176.0), .Fixed(36.0), primary, .Create(s.selection, c.epoch))
-                    }
-                    v.label("Approval required  ·  ${c.result}")
+                v.text("host-badge", bot_tag, st.badge_role)
+                if !c.model.is_empty() {
+                    v.text("model-badge", c.model, st.badge_role)
+                }
+                if !c.permission_mode.is_empty() {
+                    v.text("perm-badge", c.permission_mode, st.badge_role)
+                }
+                draw_priming_badge(c, st, mut v)
+            }
+            if s.show_rename && writable(c) {
+                v.row("rename-row", ui.Box { gap: 8.0 }) { mut v =>
+                    v.field("rename-input", "New thread title", s.rename_draft, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .RenameDraft(move x))
+                    v.button_box("save-rename", "Save", .Fixed(76.0), .Fixed(32.0), st.btn_primary, .SubmitRename(s.selection, c.epoch))
                 }
             }
-        } else if c.live {
-            v.row("thread", ui.Box { gap: 12.0 }) { mut v =>
-                v.text_box("title", "${c.host.server}   /   ${c.title}", .Fill, .Hug, heading)
-                if c.inflight.is_empty() && c.unknown.is_empty() {
-                    v.button_box("inventory", "Sessions", .Fixed(116.0), .Fixed(36.0), ui.StyleId.none(), .Inventory)
-                }
-                v.button_box("details", if s.details { "Conversation" } else { "Activity" }, .Fixed(156.0), .Fixed(36.0), ui.StyleId.none(), .Details)
-            }
-            v.scroll("history", ui.Box { h: .Fill, style: card, gap: 10.0 }) { mut v =>
+
+            // Transcript + Activity + Inline Approvals
+            v.scroll("history", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
                 if s.details {
-                    v.label("Thread ${c.thread} · sequence ${c.sequence} · ${c.host.role}")
-                    for task in c.tasks {
-                        v.label("${task.title} · ${task.phase} · ${task.doing}")
-                        v.label_styled(task.id, hint)
+                    v.col("meta-card", ui.Box { style: st.card, gap: 4.0 }) { mut v =>
+                        v.text("hdr", "THREAD METADATA & PRIMING", st.section_hdr)
+                        v.label_styled("Thread ${c.thread} · seq ${c.sequence} · v${c.version} · role ${c.host.role}", st.body)
+                        if c.usage.input_tokens > 0 || c.usage.output_tokens > 0 {
+                            v.label_styled("Tokens: in ${c.usage.input_tokens} · out ${c.usage.output_tokens} · cache_r ${c.usage.cache_read_tokens}", st.muted)
+                        }
+                        if c.last_priming is .Some(p) {
+                            let status_txt = if p.degraded { "degraded (${p.warning})" } else { "primed (${p.item_count} items)" }
+                            v.label_styled("Memory priming: $status_txt · decision ${p.decision_id} · hash ${p.context_hash}", st.muted)
+                        }
                     }
                     for item in c.items {
                         if item.kind == "command" || item.kind == "tool" {
-                            v.button_box("output-${item.id}", "Inspect ${item.text}", .Fill, .Fixed(36.0), ui.StyleId.none(), .Output(s.selection, c.epoch, item.id.clone()))
+                            v.button_box("output-${item.id}", "Inspect ${item.kind}: ${item.text}", .Fill, .Fixed(32.0), st.btn_secondary, .Output(s.selection, c.epoch, item.id.clone()))
                         }
                     }
                     if !c.output.state.is_empty() {
-                        v.label("${c.output.item} · ${c.output.state} ${c.output.error}")
-                        if c.output.state == "ready" { v.label(c.output.result.encode()) }
+                        v.col("output-drawer", ui.Box { style: st.tool_bubble, gap: 4.0 }) { mut v =>
+                            v.text("hdr", "ITEM OUTPUT · ${c.output.item} (${c.output.state})", st.section_hdr)
+                            if !c.output.error.is_empty() { v.label_styled(c.output.error, st.badge_err) }
+                            if c.output.state == "ready" { v.text_box("json", c.output.result.encode(), .Fill, .Hug, st.body) }
+                        }
                     }
-                    for r in c.resolved {
-                        v.label("${r.resolution} · ${r.label}  ${r.option}")
-                        v.label_styled("${r.turn} · ${r.id}", hint)
+                    if !c.resolved.is_empty() || !c.decisions.is_empty() {
+                        v.text("res-hdr", "RESOLVED HISTORY", st.section_hdr)
+                        for r in c.resolved {
+                            v.col("res-${r.id}", ui.Box { style: st.card, gap: 2.0 }) { mut v =>
+                                v.label_styled("${r.resolution} · ${r.label} (${r.option})", st.body)
+                                v.label_styled("Turn ${r.turn} · ${r.id}", st.muted)
+                            }
+                        }
+                        for d in c.decisions {
+                            v.col("dec-${d.id}", ui.Box { style: st.card, gap: 2.0 }) { mut v =>
+                                v.label_styled("Decision ${d.state} · ${d.answer} ${d.option}", st.body)
+                                v.label_styled(d.id, st.muted)
+                            }
+                        }
                     }
                 } else {
                     for item in c.items {
-                        v.label_styled("${item.kind}  ${item.status}", hint)
-                        v.text_box("item-${item.id}", item.text, .Fill, .Hug, ui.StyleId.none())
+                        let is_user = item.kind == "user_message"
+                        let is_tool = item.kind == "command" || item.kind == "tool"
+                        let bubble_st = if is_user { st.user_bubble } else if is_tool { st.tool_bubble } else { st.bot_bubble }
+                        v.col("item-card-${item.id}", ui.Box { style: bubble_st, gap: 4.0 }) { mut v =>
+                            v.row("meta", ui.Box { gap: 8.0 }) { mut v =>
+                                let who = if is_user { "OPERATOR" } else if is_tool { "TOOL · ${item.kind}" } else { "ASSISTANT" }
+                                v.text_box("who", "$who · ${item.status}", .Fill, .Hug, st.section_hdr)
+                                if is_tool && writable(c) {
+                                    v.button_box("inspect-${item.id}", "Inspect Output", .Fixed(116.0), .Fixed(26.0), st.btn_tab, .Output(s.selection, c.epoch, item.id.clone()))
+                                }
+                            }
+                            v.text_box("item-${item.id}", item.text, .Fill, .Hug, if is_user { st.body_bright } else { st.body })
+                        }
+                    }
+                    if !c.output.state.is_empty() {
+                        v.col("inline-output", ui.Box { style: st.tool_bubble, gap: 4.0 }) { mut v =>
+                            v.text("hdr", "INSPECTED OUTPUT · ${c.output.item} (${c.output.state})", st.section_hdr)
+                            if !c.output.error.is_empty() { v.label_styled(c.output.error, st.badge_err) }
+                            if c.output.state == "ready" { v.text_box("json", c.output.result.encode(), .Fill, .Hug, st.body) }
+                        }
                     }
                     for item in c.streaming {
-                        v.label_styled(item.kind, hint)
-                        v.label(item.text)
+                        v.col("stream-${item.id}", ui.Box { style: st.bot_bubble, gap: 4.0 }) { mut v =>
+                            v.text("lbl", "STREAMING · ${item.kind}", st.badge_ok)
+                            v.text_box("txt", item.text, .Fill, .Hug, st.body_bright)
+                        }
                     }
                 }
+
+                // Active turn bar + cancel action
                 for turn in c.turns {
                     let active = turn.phase == "running" || turn.phase == "starting" || turn.phase == "queued"
                     if active || s.details {
-                        v.label_styled("${turn.id} · ${turn.phase}  ${turn.outcome}", hint)
-                        if active && !turn.interrupted && writable(c) {
-                            v.button_box("cancel-${turn.id}", "Cancel turn", .Fixed(144.0), .Fixed(36.0), ui.StyleId.none(), .Cancel(s.selection, c.epoch, turn.id.clone()))
+                        v.row("turn-${turn.id}", ui.Box { gap: 8.0, style: st.card }) { mut v =>
+                            v.text_box("info", "Turn ${turn.id} · ${turn.phase} ${turn.outcome}", .Fill, .Hug, st.muted)
+                            if active && !turn.interrupted && writable(c) {
+                                v.button_box("cancel-${turn.id}", "Cancel Turn", .Fixed(110.0), .Fixed(28.0), st.btn_danger, .Cancel(s.selection, c.epoch, turn.id.clone()))
+                            }
                         }
                     }
                 }
-                for request in c.pending {
-                    v.col("review-${request.id}", ui.Box { gap: 8.0 }) { mut v =>
-                        v.text_box("summary", request.summary, .Fill, .Hug, heading)
-                        if s.details {
-                            v.text_box("payload", request.details, .Fill, .Hug, ui.StyleId.none())
-                        } else {
-                            v.label_styled("Review the action before confirming. Open Activity for exact details.", hint)
-                        }
-                        v.label_styled("Turn ${request.turn}", hint)
-                        if writable(c) {
-                            for choice in request.options {
-                                let action = Review { selection: s.selection, epoch: c.epoch, request: request.id.clone(), option: choice.id.clone() }
-                                if s.review is .Some(current) {
-                                    if current == action {
-                                        v.button_box("confirm", "Confirm · ${choice.label}", .Fill, .Fixed(36.0), ui.StyleId.none(), .Confirm(move action))
-                                        v.button_box("back", "Go back", .Fixed(118.0), .Fixed(36.0), ui.StyleId.none(), .Back)
-                                    }
-                                } else {
-                                    v.button_box("option-${choice.id}", choice.label, .Fill, .Fixed(36.0), ui.StyleId.none(), .Choose(move action))
+
+                // Inline Approval & Decision Review Cards
+                draw_approval_cards(s, c, st, center_w, mut v)
+            }
+
+            // Composer
+            if writable(c) {
+                v.row("composer", ui.Box { gap: 8.0 }) { mut v =>
+                    v.field("message", "Message bot or session (Cmd+Enter to send)...", s.draft, ui.FieldSpec { w: .Fill, h: .Fixed(38.0) }, |move x| .Draft(move x))
+                    v.button_box("send", "Send", .Fixed(96.0), .Fixed(38.0), st.btn_primary, .Send(s.selection, c.epoch))
+                }
+                v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .Send(s.selection, c.epoch))
+            }
+        }
+    }
+}
+
+priv fn draw_right_tasks_rail(s: State, st: HighlandsStyles, rail_w: f32, mut v: ui.View<Msg>) {
+    let sh = active_shell_client(s)
+    let strip_w = std.num.max<f32>(180.0, rail_w - 24.0)
+    v.col("tasks-rail", ui.Box { w: if rail_w > 0.0 { .Fixed(rail_w) } else { .Fill }, h: .Fill, style: st.rail, gap: 8.0 }) { mut v =>
+        dither_accent_strip(mut v, "tasks-dither", strip_w, 4.0, botlib.highlands.ramp_crimson())
+        v.text_box("hdr", "TASKS & PEER HANDOFFS", .Fill, .Hug, st.section_hdr)
+        v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+            v.button_box("t-board", "Board", .Fill, .Fixed(28.0), if s.right_tab == .Board { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.Board))
+            v.button_box("t-new", "+ Task", .Fill, .Fixed(28.0), if s.right_tab == .NewTask { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.NewTask))
+            v.button_box("t-hand", "Handoff", .Fill, .Fixed(28.0), if s.right_tab == .Handoff { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.Handoff))
+            v.button_box("t-peer", "Review", .Fill, .Fixed(28.0), if s.right_tab == .PeerReview { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.PeerReview))
+        }
+
+        v.scroll("rail-body", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+            if s.right_tab == .Board {
+                let all_tasks = s.registry.all_tasks()
+                // Include thread-scoped tasks if not already in registry
+                let displayed: Vec<(str, botlib.client.Task)> = all_tasks
+                for t in s.client.tasks {
+                    let seen = false
+                    for pair in displayed {
+                        if pair.1.id == t.id { seen = true }
+                    }
+                    if !seen {
+                        let host_lbl = if !s.client.host.server.is_empty() { s.client.host.server.clone() } else { s.active_host.clone() }
+                        displayed.push((host_lbl, t.clone()))
+                    }
+                }
+                if displayed.is_empty() {
+                    v.label_styled("No active tasks across connected hosts. Use + Task or Handoff to delegate work.", st.muted)
+                } else {
+                    for pair in displayed {
+                        let host_alias = pair.0
+                        let task = pair.1
+                        let has_handoff = !task.from_bot.is_empty() || !task.to_bot.is_empty() || !task.direction.is_empty()
+                        v.col("task-${task.id}", ui.Box { style: if has_handoff { st.card_handoff } else { st.card }, gap: 5.0 }) { mut v =>
+                            v.row("top", ui.Box { gap: 6.0 }) { mut v =>
+                                let title = if task.title.is_empty() { task.id.clone() } else { task.title.clone() }
+                                v.text_box("title", title, .Fill, .Hug, st.body_bright)
+                                v.text("phase", task.phase, st.badge_role)
+                            }
+                            let owner = if task.bot.is_empty() { "unassigned" } else { task.bot.clone() }
+                            v.label_styled("owner $owner@$host_alias · ${task.doing}", st.muted)
+                            if has_handoff {
+                                let src_host = if task.from_host.is_empty() { host_alias.clone() } else { task.from_host.clone() }
+                                let dst_host = if task.to_host.is_empty() { host_alias.clone() } else { task.to_host.clone() }
+                                let dir = if task.direction.is_empty() { "lateral" } else { task.direction.clone() }
+                                v.text("lineage", "${task.from_bot}@$src_host -> ${task.to_bot}@$dst_host · $dir (hop ${task.hops})", st.badge_ok)
+                            }
+                            if task.needs_user || task.open_decisions > 0 {
+                                v.text("needs", "Needs user · ${task.open_decisions} open decision(s)", st.badge_warn)
+                            }
+                            v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
+                                v.button_box("inspect", "Inspect", .Fill, .Fixed(26.0), st.btn_tab, .InspectTask(task.id.clone()))
+                                v.button_box("handoff", "Hand Off", .Fill, .Fixed(26.0), st.btn_tab, .PrefillHandoffFromTask(task.id.clone(), task.bot.clone()))
+                                if !task.bot.is_empty() {
+                                    v.button_box("cancel", "Cancel", .Fixed(62.0), .Fixed(26.0), st.btn_tab, .CancelTask(task.bot.clone(), task.id.clone()))
                                 }
                             }
                         }
                     }
                 }
-            }
-            if writable(c) {
-                v.row("composer", ui.Box { gap: 8.0 }) { mut v =>
-                    v.field("message", "Message", s.draft, ui.FieldSpec { w: .Fill, h: .Fixed(36.0) }, |move x| .Draft(move x))
-                    v.button_box("send", "Send", .Fixed(100.0), .Fixed(36.0), primary, .Send(s.selection, c.epoch))
+                // Inspected task detail & journal readout
+                if sh.task_read.state != "idle" {
+                    v.col("task-detail", ui.Box { style: st.card_active, gap: 4.0 }) { mut v =>
+                        v.text("hdr", "TASK DETAIL · ${sh.task_read.state}", st.section_hdr)
+                        if !sh.task_read.error.is_empty() {
+                            v.text("err", sh.task_read.error, st.badge_err)
+                        } else if sh.task_read.state == "ready" {
+                            v.text_box("t", "${sh.task_read.title} (${sh.task_read.phase})", .Fill, .Hug, st.body_bright)
+                            if !sh.task_read.brief.is_empty() {
+                                v.text_box("brief", sh.task_read.brief, .Fill, .Hug, st.body)
+                            }
+                            let jlines = journal_lines(sh.task_read.raw)
+                            if !jlines.is_empty() {
+                                v.text("jhdr", "JOURNAL", st.section_hdr)
+                                for line in jlines {
+                                    v.label_styled("· $line", st.muted)
+                                }
+                            }
+                        }
+                    }
                 }
-                v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .Send(s.selection, c.epoch))
+            } else if s.right_tab == .NewTask {
+                v.col("new-task-card", ui.Box { style: st.card, gap: 8.0 }) { mut v =>
+                    v.text("hdr", "SUBMIT TASK (submit_task)", st.section_hdr)
+                    v.field("t-bot", "Target bot (optional)", s.task_bot, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .TaskBot(move x))
+                    v.field("t-title", "Task title (optional)", s.task_title, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .TaskTitle(move x))
+                    v.field("t-prompt", "Task prompt / brief", s.task_prompt, ui.FieldSpec { w: .Fill, h: .Fixed(36.0) }, |move x| .TaskPrompt(move x))
+                    v.button_box("submit-task", "Submit Task", .Fill, .Fixed(34.0), st.btn_primary, .SubmitTask)
+                }
+            } else if s.right_tab == .Handoff {
+                v.col("handoff-card", ui.Box { style: st.card_handoff, gap: 8.0 }) { mut v =>
+                    v.text("hdr", "PEER & CROSS-SERVER HANDOFF", st.section_hdr)
+                    let fed_bots = s.registry.federated_bots()
+                    if !fed_bots.is_empty() {
+                        v.label_styled("Quick-pick federated target:", st.muted)
+                        for fb in fed_bots {
+                            let htag = if fb.bot.host.is_empty() { fb.host_alias.clone() } else { fb.bot.host.clone() }
+                            v.button_box(
+                                "pick-${fb.host_alias}-${fb.bot.name}",
+                                "${fb.bot.name}@$htag",
+                                .Fill,
+                                .Fixed(28.0),
+                                st.btn_tab,
+                                .PickHandoffTarget(fb.bot.name.clone(), htag),
+                            )
+                        }
+                    }
+                    v.field("h-from", "From bot (optional)", s.handoff_from, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .HandoffFrom(move x))
+                    v.row("h-dst", ui.Box { gap: 6.0 }) { mut v =>
+                        v.field("to-bot", "To bot", s.handoff_to_bot, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .HandoffToBot(move x))
+                        v.field("to-host", "To host (remote)", s.handoff_to_host, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .HandoffToHost(move x))
+                    }
+                    v.row("h-dirs", ui.Box { gap: 4.0 }) { mut v =>
+                        for d in ["lateral", "downward", "upward", "cross_server"] {
+                            let dst = if s.handoff_direction == d { st.btn_tab_active } else { st.btn_tab }
+                            v.button_box("dir-$d", d.clone(), .Fill, .Fixed(26.0), dst, .HandoffDirection(d.clone()))
+                        }
+                    }
+                    v.field("h-parent", "Parent task ID (optional)", s.handoff_parent, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .HandoffParent(move x))
+                    v.field("h-title", "Handoff title", s.handoff_title, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .HandoffTitle(move x))
+                    v.field("h-prompt", "Handoff instructions", s.handoff_prompt, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move x| .HandoffPrompt(move x))
+                    v.button_box("submit-handoff", "Execute Policy-Checked Handoff", .Fill, .Fixed(34.0), st.btn_primary, .SubmitHandoff)
+
+                    if sh.handoff.state != "idle" {
+                        v.col("handoff-status", ui.Box { style: st.card_active, gap: 3.0 }) { mut v =>
+                            v.text("st", "Handoff · ${sh.handoff.state} (${sh.handoff.status})", st.section_hdr)
+                            if !sh.handoff.to_bot.is_empty() {
+                                v.label_styled("${sh.handoff.from_bot} -> ${sh.handoff.to_bot}@${sh.handoff.to_host} (${sh.handoff.direction}, hop ${sh.handoff.hops})", st.body)
+                            }
+                            if !sh.handoff.error.is_empty() {
+                                v.text("err", sh.handoff.error, st.badge_err)
+                            }
+                        }
+                    }
+                }
+                v.col("peer-send-card", ui.Box { style: st.card, gap: 6.0 }) { mut v =>
+                    v.text("hdr", "OUTBOUND PEER SEND REVIEW", st.section_hdr)
+                    v.field("ps-parent", "Parent task ID", s.peer_send_parent, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .PeerSendParent(move x))
+                    v.field("ps-cmd", "Peer command ID", s.peer_send_command, ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move x| .PeerSendCommand(move x))
+                    v.button_box("ps-review", "Preview Peer Send", .Fill, .Fixed(30.0), st.btn_secondary, .ReviewPeerSend)
+                    if sh.peer_send_review.state == "ready" {
+                        v.label_styled(sh.peer_send_review.summary, st.body)
+                        v.button_box("ps-confirm", "Confirm & Send Peer Task", .Fill, .Fixed(32.0), st.btn_primary, .ConfirmPeerSend)
+                    } else if !sh.peer_send_review.error.is_empty() {
+                        v.text("err", sh.peer_send_review.error, st.badge_err)
+                    }
+                    if sh.peer_sent.state == "ready" {
+                        v.text("sent", "Peer task dispatched · ${sh.peer_sent.task}", st.badge_ok)
+                    }
+                }
+            } else {
+                // INBOUND PEER TASK DECISION REVIEW (review_peer_task / decide_peer_task)
+                v.col("peer-review-card", ui.Box { style: st.card_handoff, gap: 8.0 }) { mut v =>
+                    v.text("hdr", "INBOUND PEER TASK REVIEW", st.section_hdr)
+                    v.field("pr-id", "Incoming peer task ID", s.peer_review_task_id, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, |move x| .PeerReviewTaskId(move x))
+                    v.button_box("pr-inspect", "Inspect Peer Task", .Fill, .Fixed(32.0), st.btn_secondary, .InspectPeerTask(""))
+                    if sh.peer_task_review.state == "ready" {
+                        v.text_box("title", sh.peer_task_review.title, .Fill, .Hug, st.title_md)
+                        v.label_styled("Recipient: ${sh.peer_task_review.recipient} · Parent: ${sh.peer_task_review.parent}", st.muted)
+                        v.text_box("brief", sh.peer_task_review.brief, .Fill, .Hug, st.body)
+                        v.row("decide-row", ui.Box { gap: 8.0 }) { mut v =>
+                            v.button_box("approve-peer", "Approve", .Fill, .Fixed(34.0), st.btn_primary, .DecidePeerTask(true))
+                            v.button_box("reject-peer", "Reject", .Fill, .Fixed(34.0), st.btn_danger, .DecidePeerTask(false))
+                        }
+                    } else if !sh.peer_task_review.error.is_empty() {
+                        v.text("err", sh.peer_task_review.error, st.badge_err)
+                    }
+                    if sh.peer_task_decision.state == "ready" {
+                        let outcome = if sh.peer_task_decision.approved { "Approved" } else { "Rejected" }
+                        v.text("decided", "$outcome · ${sh.peer_task_decision.task}", if sh.peer_task_decision.approved { st.badge_ok } else { st.badge_err })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let st = highlands_styles(mut v)
+    let vw = v.width()
+    let compact = vw < 720.0
+    let wide = vw >= 1040.0
+
+    v.col("root", ui.Box { h: .Fill, gap: 8.0, style: st.canvas_bg }) { mut v =>
+        draw_topbar(s, st, vw, compact, mut v)
+
+        if compact {
+            v.col("workspace", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+                if s.compact_pane == .Nav {
+                    draw_left_nav(s, st, 0.0, mut v)
+                } else if s.compact_pane == .Tasks {
+                    draw_right_tasks_rail(s, st, 0.0, mut v)
+                } else {
+                    draw_center_pane(s, st, std.num.max<f32>(260.0, vw - 24.0), mut v)
+                }
+            }
+        } else {
+            let nav_w: f32 = if s.show_nav { if wide { 256.0 } else { 228.0 } } else { 0.0 }
+            let right_w: f32 = if s.show_right && wide { 300.0 } else if s.show_right && !s.show_nav { 280.0 } else { 0.0 }
+            let center_w = std.num.max<f32>(320.0, vw - nav_w - right_w - 44.0)
+            v.row("workspace", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+                if nav_w > 0.0 {
+                    draw_left_nav(s, st, nav_w, mut v)
+                }
+                draw_center_pane(s, st, center_w, mut v)
+                if right_w > 0.0 {
+                    draw_right_tasks_rail(s, st, right_w, mut v)
+                }
             }
         }
         v.key(ui.KeyIn.Escape, ui.Mods {}, .Back)

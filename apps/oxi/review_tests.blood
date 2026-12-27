@@ -14,6 +14,13 @@ fn connected() -> botlib.client.Client {
     move c
 }
 
+fn contains_u32(haystack: [u32], needle: u32) -> bool {
+    for v in haystack {
+        if v == needle { return true }
+    }
+    false
+}
+
 test "a previous selection cannot approve on another link with the same epoch" {
     let first = connected()
     let review = Review { selection: 1, epoch: first.epoch, request: "r", option: "allow_once" }
@@ -48,10 +55,142 @@ test "denial goes to botd once and a lost reply blocks later actions" {
     assert c.unknown == "a" && !writable(c)
 }
 
+test "free-text agent decision requires explicit confirmation and emits answer_text once" {
+    let c = botlib.client.open("t-agent")
+    assert !c.start().is_empty()
+    assert !deliver(mut c, r#"{"type":"hello","protocol":1,"server":"workstation","role":"operator","log_id":"log","heartbeat_ms":1000}"#).is_empty()
+    let snap = r#"{"type":"snapshot","subscription":1,"sequence":5,"body":{"kind":"thread","stream":{"id":"t-agent","version":2,"thread":{"id":"t-agent","title":"Deploy check","turns":[{"id":"u1","state":{"phase":"running"}}],"items":[],"requests":[],"decisions":[{"id":"d-1","state":"open","question":"Which environment next?","options":["staging","prod"]}]}}}}"#
+    assert deliver(mut c, snap).is_empty()
+    assert c.live && c.pending.len() == 1 && c.pending[0].agent
+
+    let reply = Review { selection: 3, epoch: c.epoch, request: "d-1", free_text: "Deploy to staging with canary" }
+    // Wrong selection must be rejected
+    assert confirm(mut c, 4, reply.clone(), "cmd-bad").is_empty()
+    // Matching selection emits answer_decision with kind="text"
+    let bytes = confirm(mut c, 3, reply.clone(), "cmd-ok")
+    assert !bytes.is_empty()
+    let reader = botlib.Reader.new()
+    let frames = reader.read(bytes.view_of())
+    assert frames.len() == 1
+    let command = botlib.field(botlib.field(frames[0].value, "body"), "command")
+    assert botlib.text(command, "type") == "answer_decision"
+    assert botlib.text(command, "decision") == "d-1"
+    let ans = botlib.field(command, "answer")
+    assert botlib.text(ans, "kind") == "text"
+    assert botlib.text(ans, "text") == "Deploy to staging with canary"
+    // Duplicate confirm must be blocked
+    assert confirm(mut c, 3, reply, "cmd-dup").is_empty()
+}
+
+test "highlands dither bands are strictly deterministic and discrete palette stops only" {
+    let ramps = [
+        botlib.highlands.ramp_sky(),
+        botlib.highlands.ramp_surface(),
+        botlib.highlands.ramp_crimson(),
+        botlib.highlands.ramp_water(),
+        ramp_divider(),
+    ]
+    for stops in ramps {
+        for vertical in [false, true] {
+            for use_8x8 in [false, true] {
+                let g1 = dither_grid(32u32, 8u32, vertical, use_8x8, stops)
+                let g2 = dither_grid(32u32, 8u32, vertical, use_8x8, stops)
+                assert g1.len() == 256 && g1 == g2
+                for px in g1 {
+                    assert contains_u32(stops, px)
+                }
+            }
+        }
+    }
+}
+
+test "highlands skyline hero grid is deterministic and uses only canonical highlands palette stops" {
+    let palette = highlands_canonical_palette()
+    let hero_a = skyline_grid(64u32, 28u32)
+    let hero_b = skyline_grid(64u32, 28u32)
+    assert hero_a.len() == 64 * 28 && hero_a == hero_b
+    let distinct: Vec<u32> = []
+    for px in hero_a {
+        assert contains_u32(palette, px)
+        if !contains_u32(distinct, px) { distinct.push(px) }
+    }
+    // Skyline hero must span sky, eclipse, mountain ridges, and water stops.
+    assert distinct.len() >= 8
+    let ui_theme = highlands_ui_theme()
+    let ht = botlib.highlands.theme()
+    assert ui_theme.bg == hl_color(ht.bg_canvas)
+    assert ui_theme.accent == hl_color(ht.accent_primary)
+    assert ui_theme.text == hl_color(ht.text_primary)
+}
+
+test "multi-host workspace projects federated bots, priming badge, and cross-server handoff lineage" {
+    let s = sample_workspace_state()
+    assert s.registry.hosts.len() == 2
+    assert s.registry.connected_count() == 2
+    let fed = s.registry.federated_bots()
+    assert fed.len() == 3
+    let archivist = s.registry.find_bot("archivist", "nas")
+    assert archivist is .Some(fb) && fb.host_alias == "nas" && fb.bot.role == "worker" && fb.bot.online
+
+    // Verify turn_primed state projection on active thread
+    assert s.client.last_priming is .Some(p) && p.item_count == 7 && !p.degraded && p.decision_id == "mem-dec-42"
+
+    // Verify cross-server & lateral task handoff lineage projection
+    let tasks = s.registry.all_tasks()
+    assert tasks.len() == 2
+    let saw_cross = false
+    for pair in tasks {
+        let t = pair.1
+        if t.direction == "cross_server" {
+            assert t.from_bot == "rowan" && t.from_host == "workstation"
+            assert t.to_bot == "archivist" && t.to_host == "nas"
+            assert t.hops == 1u32 && t.needs_user
+            saw_cross = true
+        }
+    }
+    assert saw_cross
+
+    // Verify both harness approval and agent decision are pending on the live thread
+    assert s.client.pending.len() == 2
+    assert !s.client.pending[0].agent && s.client.pending[1].agent
+
+    // Render full 3-pane workspace across desktop, medium, and compact/mobile tabs
+    let shell = ui.FakeShell {}
+    for width in [420.0f32, 820.0f32, 1280.0f32] {
+        let scene = ui.Scene.open<Msg>(512, width, 800.0)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+
+    // Exercise all 4 right-rail tabs on wide layout
+    let wide = ui.Scene.open<Msg>(512, 1280.0, 800.0)
+    for tab in [RightTab.Board, RightTab.NewTask, RightTab.Handoff, RightTab.PeerReview] {
+        s.right_tab = tab
+        wide.invalidate()
+        let _ = wide.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+
+    // Exercise all 3 compact/mobile panes
+    let narrow = ui.Scene.open<Msg>(512, 420.0, 740.0)
+    for pane in [CompactPane.Nav, CompactPane.Thread, CompactPane.Tasks] {
+        s.compact_pane = pane
+        narrow.invalidate()
+        let _ = narrow.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+
+    // Also verify degraded priming badge renders cleanly
+    s.client.last_priming = .Some(botlib.client.TurnPriming {
+        turn: "u1",
+        degraded: true,
+        warning: "memd timeout",
+    })
+    wide.invalidate()
+    let _ = wide.step_with(s, mut shell, ui.OutlineText {}, draw)
+}
+
 test "render the host form and live review at narrow and wide sizes" {
     let s = State {}
     for width in [420.0f32, 1280.0f32] {
-        let w = ui.Scene.open<Msg>(128, width, 650.0)
+        let w = ui.Scene.open<Msg>(512, width, 700.0)
         let shell = ui.FakeShell {}
         let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
         s.client = connected()

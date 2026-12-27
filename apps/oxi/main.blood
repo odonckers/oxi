@@ -1,35 +1,182 @@
 namespace oxi
 
+@derive(Copy, Eq)
+enum CompactPane {
+    Nav,
+    Thread,
+    Tasks,
+}
+
+@derive(Copy, Eq)
+enum RightTab {
+    Board,
+    NewTask,
+    Handoff,
+    PeerReview,
+}
+
 enum Msg {
-    Path(str), Target(str), Draft(str), Mode, Settings, Connect, Disconnect,
-    Tick(u64), Send(u64, u64), Cancel(u64, u64, str),
-    Choose(Review), Confirm(Review), Back, Details, Inventory, Reopen(u64, u64, str), Bot(u64, u64, str),
-    Project(str), Profile(str), Model(str), Title(str), Create(u64, u64), Output(u64, u64, str),
+    // Primary connection & direct target controls
+    Path(str),
+    Target(str),
+    Draft(str),
+    Mode,
+    Settings,
+    Connect,
+    Disconnect,
+    Tick(u64),
+
+    // Multi-host management
+    ToggleAddHost,
+    HostAlias(str),
+    HostRole(str),
+    HostToken(str),
+    HostPairCode(str),
+    HostPairDevice(str),
+    AddHost,
+    SelectHost(str),
+    RemoveHost(str),
+
+    // Layout toggles
+    ToggleNavRail,
+    ToggleRightRail,
+    SetCompactPane(CompactPane),
+    SetRightTab(RightTab),
+
+    // Thread messaging & approvals (choice + free-text)
+    Send(u64, u64),
+    Cancel(u64, u64, str),
+    Choose(Review),
+    DecisionReply(str),
+    ReviewTextDecision(u64, u64, str),
+    Confirm(Review),
+    Back,
+    Details,
+    Output(u64, u64, str),
+    ToggleRename,
+    RenameDraft(str),
+    SubmitRename(u64, u64),
+    ToggleArchive(u64, u64),
+
+    // Inventory, bots, projects, sessions
+    Inventory,
+    Reopen(u64, u64, str),
+    Bot(u64, u64, str),
+    OpenFederatedBot(str, str, str),
+    OpenThread(str, str),
+    Project(str),
+    ToggleNewProject,
+    NewProjectTitle(str),
+    NewProjectRoot(str),
+    CreateProject(u64, u64),
+    ToggleNewSession,
+    Profile(str),
+    Model(str),
+    Title(str),
+    PermMode(str),
+    Create(u64, u64),
+
+    // Tasks & peer/cross-server handoffs
+    InspectTask(str),
+    CancelTask(str, str),
+    TaskBot(str),
+    TaskTitle(str),
+    TaskPrompt(str),
+    SubmitTask,
+    HandoffFrom(str),
+    HandoffToBot(str),
+    HandoffToHost(str),
+    HandoffDirection(str),
+    HandoffParent(str),
+    HandoffTitle(str),
+    HandoffPrompt(str),
+    PickHandoffTarget(str, str),
+    PrefillHandoffFromTask(str, str),
+    SubmitHandoff,
+    PeerSendParent(str),
+    PeerSendCommand(str),
+    ReviewPeerSend,
+    ConfirmPeerSend,
+    PeerReviewTaskId(str),
+    InspectPeerTask(str),
+    DecidePeerTask(bool),
 }
 
 struct State {
     input: Option<Msg> = .None,
+    // Active thread client (or catalog client in direct inventory mode)
     client: botlib.client.Client = botlib.client.open(""),
+    // Active host's shell inventory client (concurrent sidebar + shell RPCs)
+    shell_client: botlib.client.Client = botlib.client.shell(""),
+    // Multi-host daemon registry & merged federated bot directory
+    registry: botlib.hosts.HostRegistry = botlib.hosts.multi_host(),
+    active_host: str = "",
     online: bool = false,
+    hosts_online: bool = false,
     changed: bool = true,
     catalog: bool = false,
-    project: str = "",
-    profile: str = "",
-    model: str = "",
-    title: str = "",
+
+    // Layout state
+    show_nav: bool = true,
+    show_right: bool = true,
+    compact_pane: CompactPane = .Thread,
+    right_tab: RightTab = .Board,
+    show_add_host: bool = false,
+    show_new_project: bool = false,
+    show_new_session: bool = false,
+    show_rename: bool = false,
+
+    // Host / connect form fields
+    host_alias: str = "workstation",
+    host_role: str = "workstation",
+    host_token: str = "",
+    host_pair_code: str = "",
+    host_pair_device: str = "Oxi",
     path: str = "",
     target: str = "",
     bot: bool = true,
+
+    // Project / session creation fields
+    project: str = "",
+    new_project_title: str = "",
+    new_project_root: str = "",
+    profile: str = "",
+    model: str = "",
+    title: str = "",
+    permission_mode: str = "approval_required",
+
+    // Thread composer & review state
     draft: str = "",
+    rename_draft: str = "",
+    decision_text: str = "",
     status: str = "Disconnected",
     selection: u64 = 0,
     settings: bool = true,
     details: bool = false,
     review: Option<Review> = .None,
+
+    // Task & handoff form fields
+    task_bot: str = "",
+    task_title: str = "",
+    task_prompt: str = "",
+    handoff_from: str = "",
+    handoff_to_bot: str = "",
+    handoff_to_host: str = "",
+    handoff_direction: str = "lateral",
+    handoff_parent: str = "",
+    handoff_title: str = "",
+    handoff_prompt: str = "",
+    peer_send_parent: str = "",
+    peer_send_command: str = "",
+    peer_review_task_id: str = "",
 }
 
 fn writable(c: botlib.client.Client) -> bool {
     c.live && c.exists && c.host.role == "operator" && c.inflight.is_empty() && c.unknown.is_empty()
+}
+
+fn shell_writable(c: botlib.client.Client) -> bool {
+    c.live && c.host.role == "operator" && c.inflight.is_empty() && c.unknown.is_empty()
 }
 
 fn fresh() -> str needs { std.sys.Random, std.sys.Clock } {
@@ -37,14 +184,14 @@ fn fresh() -> str needs { std.sys.Random, std.sys.Clock } {
     if id == std.Uuid.nil() { "" } else { id.text() }
 }
 
-fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
-    needs { std.os.Libc, std.sys.Clock, std.sys.Random } {
+fn on(link: Mutex<LinkPool>, mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
+    needs { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Process } {
     match move msg {
         .Path(value) => { s.path = move value; s.changed = true }
         .Target(value) => { s.target = move value; s.changed = true }
         .Draft(value) => s.draft = move value
         .Mode => { s.bot = !s.bot; s.changed = true }
-        .Settings => s.settings = !s.settings
+        .Settings => { s.settings = !s.settings; s.show_add_host = s.settings }
         .Details => s.details = !s.details
         .Back => s.review = .None
         .Disconnect => disconnect(link, mut s, "Disconnected")
@@ -52,6 +199,42 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
             if s.settings && s.catalog { s.catalog = false; s.changed = true }
             connect(link, mut s, mut cmds)
         }
+
+        // Multi-host management
+        .ToggleAddHost => s.show_add_host = !s.show_add_host
+        .HostAlias(value) => s.host_alias = move value
+        .HostRole(value) => s.host_role = move value
+        .HostToken(value) => s.host_token = move value
+        .HostPairCode(value) => s.host_pair_code = move value
+        .HostPairDevice(value) => s.host_pair_device = move value
+        .AddHost => {
+            let .Some(ep) = build_endpoint(s.path, s.host_token, s.host_pair_code, s.host_pair_device) else {
+                s.status = "Invalid endpoint (use /path, unix:///, tcp://host:port, or ssh://host)"
+                return move cmds
+            }
+            let alias = s.host_alias.clone()
+            let role = s.host_role.clone()
+            connect_host_shell(link, mut s, alias, role, ep, mut cmds)
+        }
+        .SelectHost(alias) => {
+            if s.registry.find(alias) is .Some(entry) {
+                s.active_host = alias.clone()
+                s.path = endpoint_label(entry.endpoint)
+                s.project = ""
+                if entry.state != .Connected && entry.state != .Connecting {
+                    connect_host_shell(link, mut s, entry.alias, entry.role, entry.endpoint, mut cmds)
+                }
+            }
+        }
+        .RemoveHost(alias) => remove_host_shell(link, mut s, alias)
+
+        // Layout toggles
+        .ToggleNavRail => s.show_nav = !s.show_nav
+        .ToggleRightRail => s.show_right = !s.show_right
+        .SetCompactPane(pane) => s.compact_pane = pane
+        .SetRightTab(tab) => s.right_tab = tab
+
+        // Inventory / federated bots / projects / sessions
         .Inventory => {
             if s.client.unknown.is_empty() && s.client.inflight.is_empty() {
                 if s.online { disconnect(link, mut s, "Disconnected") }
@@ -68,7 +251,9 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
                 s.bot = false
                 s.target = move thread
                 s.draft = ""
-                reset_session(link, s.path)
+                if build_endpoint(s.path, s.host_token, s.host_pair_code, s.host_pair_device) is .Some(ep) {
+                    reset_thread_session(link, ep)
+                }
                 connect(link, mut s, mut cmds)
             }
         }
@@ -83,28 +268,99 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
                 connect(link, mut s, mut cmds)
             }
         }
+        .OpenFederatedBot(host_alias, bot_name, standing_thread) => {
+            if !standing_thread.is_empty() {
+                open_thread_on_host(link, mut s, host_alias, standing_thread, false, mut cmds)
+            } else {
+                open_thread_on_host(link, mut s, host_alias, bot_name, true, mut cmds)
+            }
+        }
+        .OpenThread(host_alias, thread_id) => {
+            open_thread_on_host(link, mut s, host_alias, thread_id, false, mut cmds)
+        }
         .Project(value) => s.project = move value
+        .ToggleNewProject => s.show_new_project = !s.show_new_project
+        .NewProjectTitle(value) => s.new_project_title = move value
+        .NewProjectRoot(value) => s.new_project_root = move value
+        .CreateProject(_selection, _epoch) => {
+            if !s.new_project_title.trim().is_empty() && !s.new_project_root.trim().is_empty() {
+                let spec = botlib.ProjectCreateSpec {
+                    project: fresh(),
+                    root: s.new_project_root.trim(),
+                    title: s.new_project_title.trim(),
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.create_project(s.client.epoch, fresh(), spec)
+                } else {
+                    s.shell_client.create_project(s.shell_client.epoch, fresh(), spec)
+                }
+                if !frame.is_empty() {
+                    transmit_shell(link, mut s, frame)
+                    s.new_project_title = ""
+                    s.new_project_root = ""
+                    s.show_new_project = false
+                }
+            }
+        }
+        .ToggleNewSession => s.show_new_session = !s.show_new_session
         .Profile(value) => s.profile = move value
         .Model(value) => s.model = move value
         .Title(value) => s.title = move value
+        .PermMode(value) => s.permission_mode = move value
         .Create(selection, epoch) => {
-            if selection == s.selection {
-                let spec = botlib.client.Session { project: s.project.clone(), profile: s.profile.clone(),
-                    model: s.model.clone(), title: s.title.clone() }
+            let spec = botlib.client.Session {
+                project: s.project.clone(),
+                profile: s.profile.clone(),
+                model: s.model.clone(),
+                title: s.title.clone(),
+                permission_mode: s.permission_mode.clone(),
+            }
+            if s.catalog && s.online && selection == s.selection {
                 let frame = s.client.create_session(epoch, fresh(), fresh(), spec)
                 transmit(link, mut s, frame)
+            } else if shell_writable(s.shell_client) {
+                let frame = s.shell_client.create_session(s.shell_client.epoch, fresh(), fresh(), spec)
+                if !frame.is_empty() {
+                    transmit_shell(link, mut s, frame)
+                    s.title = ""
+                    s.show_new_session = false
+                }
             }
         }
+
+        // Thread commands
         .Output(selection, epoch, item) => {
             if selection == s.selection {
                 let frame = s.client.item_output(epoch, item)
                 transmit(link, mut s, frame)
             }
         }
+        .ToggleRename => {
+            s.show_rename = !s.show_rename
+            if s.show_rename { s.rename_draft = s.client.title.clone() }
+        }
+        .RenameDraft(value) => s.rename_draft = move value
+        .SubmitRename(selection, epoch) => {
+            if selection == s.selection && !s.rename_draft.trim().is_empty() {
+                let frame = s.client.rename_thread(epoch, fresh(), s.rename_draft.trim())
+                if !frame.is_empty() {
+                    transmit(link, mut s, frame)
+                    s.show_rename = false
+                }
+            }
+        }
+        .ToggleArchive(selection, epoch) => {
+            if selection == s.selection {
+                let frame = s.client.set_archived(epoch, fresh(), !s.client.archived)
+                transmit(link, mut s, frame)
+            }
+        }
         .Tick(selection) => {
-            if s.online && selection == s.selection {
+            if (s.online || s.hosts_online) && selection == s.selection {
                 tick(link, mut s)
-                if s.online { cmds.after(std.time.millis(40), .Tick(selection)) }
+                if s.online || s.hosts_online {
+                    cmds.after(std.time.millis(40), .Tick(selection))
+                }
             }
         }
         .Send(selection, epoch) => {
@@ -113,7 +369,7 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
                 if !frame.is_empty() {
                     transmit(link, mut s, frame)
                     s.draft = ""
-                    cmds.focus(ui.key("root").child("composer").child("message"))
+                    cmds.focus(ui.key("root").child("workspace").child("center").child("composer").child("message"))
                 }
             }
         }
@@ -128,11 +384,191 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
                 s.review = .Some(move review)
             }
         }
+        .DecisionReply(value) => s.decision_text = move value
+        .ReviewTextDecision(selection, epoch, request_id) => {
+            let reply = s.decision_text.trim()
+            if selection == s.selection && epoch == s.client.epoch && writable(s.client) && !reply.is_empty() {
+                s.review = .Some(Review {
+                    selection: selection,
+                    epoch: epoch,
+                    request: request_id,
+                    free_text: reply,
+                })
+            }
+        }
         .Confirm(review) => {
             if s.review is .Some(active) && active == review {
                 s.review = .None
                 let frame = confirm(mut s.client, s.selection, review, fresh())
-                transmit(link, mut s, frame)
+                if !frame.is_empty() {
+                    s.decision_text = ""
+                    transmit(link, mut s, frame)
+                }
+            }
+        }
+
+        // Tasks & Peer/Cross-Server Handoffs
+        .InspectTask(task_id) => {
+            let frame = if s.catalog && s.online {
+                s.client.read_task(s.client.epoch, task_id)
+            } else {
+                s.shell_client.read_task(s.shell_client.epoch, task_id)
+            }
+            transmit_shell(link, mut s, frame)
+        }
+        .CancelTask(bot_name, task_id) => {
+            let frame = if s.catalog && s.online {
+                s.client.cancel_task(s.client.epoch, fresh(), bot_name, task_id)
+            } else {
+                s.shell_client.cancel_task(s.shell_client.epoch, fresh(), bot_name, task_id)
+            }
+            transmit_shell(link, mut s, frame)
+        }
+        .TaskBot(value) => s.task_bot = move value
+        .TaskTitle(value) => s.task_title = move value
+        .TaskPrompt(value) => s.task_prompt = move value
+        .SubmitTask => {
+            if !s.task_prompt.trim().is_empty() {
+                let spec = botlib.TaskSpec {
+                    prompt: s.task_prompt.trim(),
+                    bot: s.task_bot.trim(),
+                    project: s.project.clone(),
+                    title: s.task_title.trim(),
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.submit_task(s.client.epoch, fresh(), spec)
+                } else {
+                    s.shell_client.submit_task(s.shell_client.epoch, fresh(), spec)
+                }
+                if !frame.is_empty() {
+                    transmit_shell(link, mut s, frame)
+                    s.task_title = ""
+                    s.task_prompt = ""
+                    s.right_tab = .Board
+                }
+            }
+        }
+        .HandoffFrom(value) => s.handoff_from = move value
+        .HandoffToBot(value) => s.handoff_to_bot = move value
+        .HandoffToHost(value) => s.handoff_to_host = move value
+        .HandoffDirection(value) => s.handoff_direction = move value
+        .HandoffParent(value) => s.handoff_parent = move value
+        .HandoffTitle(value) => s.handoff_title = move value
+        .HandoffPrompt(value) => s.handoff_prompt = move value
+        .PickHandoffTarget(bot_name, host_name) => {
+            s.handoff_to_bot = bot_name
+            if !host_name.is_empty() && host_name != s.active_host {
+                s.handoff_to_host = host_name
+                s.handoff_direction = "cross_server"
+            } else {
+                s.handoff_to_host = ""
+                if s.handoff_direction == "cross_server" { s.handoff_direction = "lateral" }
+            }
+        }
+        .PrefillHandoffFromTask(task_id, owner_bot) => {
+            s.handoff_parent = task_id
+            if !owner_bot.is_empty() { s.handoff_from = owner_bot }
+            s.right_tab = .Handoff
+        }
+        .SubmitHandoff => {
+            if !s.handoff_to_bot.trim().is_empty() && !s.handoff_prompt.trim().is_empty() {
+                let dir = if !s.handoff_to_host.trim().is_empty() {
+                    "cross_server"
+                } else if s.handoff_direction.is_empty() {
+                    "lateral"
+                } else {
+                    s.handoff_direction.clone()
+                }
+                let spec = botlib.HandoffSpec {
+                    from_bot: s.handoff_from.trim(),
+                    to_bot: s.handoff_to_bot.trim(),
+                    to_host: s.handoff_to_host.trim(),
+                    direction: dir,
+                    prompt: s.handoff_prompt.trim(),
+                    title: s.handoff_title.trim(),
+                    parent_task: s.handoff_parent.trim(),
+                    project: s.project.clone(),
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.handoff_task(s.client.epoch, fresh(), spec)
+                } else {
+                    s.shell_client.handoff_task(s.shell_client.epoch, fresh(), spec)
+                }
+                if !frame.is_empty() {
+                    transmit_shell(link, mut s, frame)
+                    s.handoff_title = ""
+                    s.handoff_prompt = ""
+                }
+            }
+        }
+        .PeerSendParent(value) => s.peer_send_parent = move value
+        .PeerSendCommand(value) => s.peer_send_command = move value
+        .ReviewPeerSend => {
+            if !s.peer_send_parent.trim().is_empty() && !s.peer_send_command.trim().is_empty() {
+                let spec = botlib.PeerSendSpec {
+                    parent: s.peer_send_parent.trim(),
+                    command: s.peer_send_command.trim(),
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.review_peer_send(s.client.epoch, spec)
+                } else {
+                    s.shell_client.review_peer_send(s.shell_client.epoch, spec)
+                }
+                transmit_shell(link, mut s, frame)
+            }
+        }
+        .ConfirmPeerSend => {
+            let rev = if s.catalog && s.online {
+                s.client.peer_send_review.clone()
+            } else {
+                s.shell_client.peer_send_review.clone()
+            }
+            if rev.state == "ready" && !rev.review.is_empty() {
+                let spec = botlib.PeerSendSpec {
+                    parent: rev.parent,
+                    command: rev.command,
+                    review: rev.review,
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.send_peer_task(s.client.epoch, spec)
+                } else {
+                    s.shell_client.send_peer_task(s.shell_client.epoch, spec)
+                }
+                transmit_shell(link, mut s, frame)
+            }
+        }
+        .PeerReviewTaskId(value) => s.peer_review_task_id = move value
+        .InspectPeerTask(task_id) => {
+            let id = if task_id.trim().is_empty() { s.peer_review_task_id.trim() } else { task_id.trim() }
+            if !id.is_empty() {
+                s.peer_review_task_id = id.clone()
+                s.right_tab = .PeerReview
+                let frame = if s.catalog && s.online {
+                    s.client.review_peer_task(s.client.epoch, id)
+                } else {
+                    s.shell_client.review_peer_task(s.shell_client.epoch, id)
+                }
+                transmit_shell(link, mut s, frame)
+            }
+        }
+        .DecidePeerTask(approve) => {
+            let rev = if s.catalog && s.online {
+                s.client.peer_task_review.clone()
+            } else {
+                s.shell_client.peer_task_review.clone()
+            }
+            if rev.state == "ready" && !rev.task.is_empty() && !rev.review.is_empty() {
+                let spec = botlib.PeerDecideSpec {
+                    task: rev.task,
+                    review: rev.review,
+                    approve: approve,
+                }
+                let frame = if s.catalog && s.online {
+                    s.client.decide_peer_task(s.client.epoch, spec)
+                } else {
+                    s.shell_client.decide_peer_task(s.shell_client.epoch, spec)
+                }
+                transmit_shell(link, mut s, frame)
             }
         }
     }
@@ -142,7 +578,7 @@ fn on(link: Mutex<botlib.local.Session>, mut s: State, move msg: Msg, move cmds:
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, ui.WindowHost } {
         let link = new_link()
-        let result = ui.run("Oxi", 980.0, 700.0, State {}, draw, |mut s, move msg, move cmds| on(link, mut s, move msg, move cmds))
+        let result = ui.run("Oxi", 1280.0, 800.0, State {}, draw, |mut s, move msg, move cmds| on(link, mut s, move msg, move cmds))
         shutdown(move link)
         result
     }

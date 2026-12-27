@@ -1,0 +1,565 @@
+/// Hudson Highlands visual theme and deterministic Blood Bayer dither-gradient
+/// canvas primitives for Oxi. Every rendered pixel is an exact discrete stop from
+/// `botlib.highlands`; zero smooth RGB interpolation and zero random grain/noise.
+namespace oxi
+
+pub fn hl_color(hex: u32) -> ui.Color {
+    ui.Color.from_rgb(hex, 1.0)
+}
+
+/// Build a Blood `ui.Theme` directly from `botlib.highlands.theme()`.
+pub fn highlands_ui_theme() -> ui.Theme {
+    let ht = botlib.highlands.theme()
+    ui.Theme {
+        bg: hl_color(ht.bg_canvas),
+        surface: hl_color(ht.bg_surface),
+        border: hl_color(ht.border_subtle),
+        text: hl_color(ht.text_primary),
+        muted: hl_color(ht.text_secondary),
+        subtle: hl_color(ht.text_muted),
+        accent: hl_color(ht.accent_primary),
+    }
+}
+
+/// Pre-registered Hudson Highlands UI styles derived from `botlib.highlands.theme()`.
+struct HighlandsStyles {
+    canvas_bg: ui.StyleId,
+    topbar: ui.StyleId,
+    rail: ui.StyleId,
+    pane: ui.StyleId,
+    card: ui.StyleId,
+    card_active: ui.StyleId,
+    card_alert: ui.StyleId,
+    card_handoff: ui.StyleId,
+    btn_primary: ui.StyleId,
+    btn_secondary: ui.StyleId,
+    btn_selected: ui.StyleId,
+    btn_danger: ui.StyleId,
+    btn_tab: ui.StyleId,
+    btn_tab_active: ui.StyleId,
+    title_lg: ui.StyleId,
+    title_md: ui.StyleId,
+    section_hdr: ui.StyleId,
+    body: ui.StyleId,
+    body_bright: ui.StyleId,
+    muted: ui.StyleId,
+    badge_ok: ui.StyleId,
+    badge_warn: ui.StyleId,
+    badge_err: ui.StyleId,
+    badge_role: ui.StyleId,
+    user_bubble: ui.StyleId,
+    bot_bubble: ui.StyleId,
+    tool_bubble: ui.StyleId,
+    mark_bright: ui.StyleId,
+    mark_mid: ui.StyleId,
+    mark_deep: ui.StyleId,
+}
+
+fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
+    let ht = botlib.highlands.theme()
+    HighlandsStyles {
+        canvas_bg: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_canvas)),
+            pad: ui.Insets.all(10.0),
+        }),
+        topbar: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_surface)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.xy(12.0, 8.0),
+        }),
+        rail: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_surface)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 10.0,
+            pad: ui.Insets.all(10.0),
+        }),
+        pane: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 10.0,
+            pad: ui.Insets.all(12.0),
+        }),
+        card: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_surface)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.all(10.0),
+        }),
+        card_active: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.all(10.0),
+        }),
+        card_alert: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.accent_primary)),
+            border_w: 1.5,
+            radius: 8.0,
+            pad: ui.Insets.all(12.0),
+        }),
+        card_handoff: v.style(ui.Style {
+            bg: .Some(hl_color(botlib.highlands.COL_RIDGE_FORE)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.all(10.0),
+        }),
+        btn_primary: v.style(ui.Style {
+            bg: .Some(hl_color(ht.accent_primary)),
+            hover_bg: .Some(hl_color(ht.accent_bright)),
+            pressed_bg: .Some(hl_color(botlib.highlands.COL_CRIMSON)),
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(13.0, 0),
+            radius: 7.0,
+            pad: ui.Insets.xy(12.0, 6.0),
+        }),
+        btn_secondary: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_elevated)),
+            hover_bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.border_subtle)),
+            hover_border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_secondary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 7.0,
+            pad: ui.Insets.xy(10.0, 6.0),
+        }),
+        btn_selected: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            hover_bg: .Some(hl_color(ht.border_active)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 7.0,
+            pad: ui.Insets.xy(10.0, 6.0),
+        }),
+        btn_danger: v.style(ui.Style {
+            bg: .Some(hl_color(botlib.highlands.COL_CRIMSON)),
+            hover_bg: .Some(hl_color(ht.accent_bright)),
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 7.0,
+            pad: ui.Insets.xy(10.0, 6.0),
+        }),
+        btn_tab: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_surface)),
+            hover_bg: .Some(hl_color(ht.border_subtle)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_muted)),
+            font: ui.Font.sized(12.0, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(8.0, 5.0),
+        }),
+        btn_tab_active: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            hover_bg: .Some(hl_color(ht.border_active)),
+            border: .Some(hl_color(ht.accent_primary)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(12.0, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(8.0, 5.0),
+        }),
+        title_lg: v.style(ui.Style {
+            font: ui.Font.sized(18.0, 0),
+            color: .Some(hl_color(ht.text_primary)),
+        }),
+        title_md: v.style(ui.Style {
+            font: ui.Font.sized(14.5, 0),
+            color: .Some(hl_color(ht.text_primary)),
+        }),
+        section_hdr: v.style(ui.Style {
+            font: ui.Font.sized(11.5, 0),
+            color: .Some(hl_color(ht.accent_soft)),
+        }),
+        body: v.style(ui.Style {
+            font: ui.Font.sized(13.0, 0),
+            color: .Some(hl_color(ht.text_secondary)),
+        }),
+        body_bright: v.style(ui.Style {
+            font: ui.Font.sized(13.0, 0),
+            color: .Some(hl_color(ht.text_primary)),
+        }),
+        muted: v.style(ui.Style {
+            font: ui.Font.sized(11.5, 0),
+            color: .Some(hl_color(ht.text_muted)),
+        }),
+        badge_ok: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.status_ok)),
+            border_w: 1.0,
+            radius: 5.0,
+            pad: ui.Insets.xy(7.0, 3.0),
+            font: ui.Font.sized(11.0, 0),
+            color: .Some(hl_color(ht.status_ok)),
+        }),
+        badge_warn: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.status_warn)),
+            border_w: 1.0,
+            radius: 5.0,
+            pad: ui.Insets.xy(7.0, 3.0),
+            font: ui.Font.sized(11.0, 0),
+            color: .Some(hl_color(ht.status_warn)),
+        }),
+        badge_err: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.status_err)),
+            border_w: 1.0,
+            radius: 5.0,
+            pad: ui.Insets.xy(7.0, 3.0),
+            font: ui.Font.sized(11.0, 0),
+            color: .Some(hl_color(ht.status_err)),
+        }),
+        badge_role: v.style(ui.Style {
+            bg: .Some(hl_color(ht.border_subtle)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            radius: 5.0,
+            pad: ui.Insets.xy(6.0, 2.0),
+            font: ui.Font.sized(11.0, 0),
+            color: .Some(hl_color(ht.text_secondary)),
+        }),
+        user_bubble: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_selected)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.all(10.0),
+            color: .Some(hl_color(ht.text_primary)),
+        }),
+        bot_bubble: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_surface)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 8.0,
+            pad: ui.Insets.all(10.0),
+            color: .Some(hl_color(ht.text_secondary)),
+        }),
+        tool_bubble: v.style(ui.Style {
+            bg: .Some(hl_color(botlib.highlands.COL_NIGHT)),
+            border: .Some(hl_color(ht.border_subtle)),
+            border_w: 1.0,
+            radius: 6.0,
+            pad: ui.Insets.all(8.0),
+            color: .Some(hl_color(ht.text_muted)),
+        }),
+        mark_bright: v.style(ui.Style { bg: .Some(hl_color(ht.accent_bright)) }),
+        mark_mid: v.style(ui.Style { bg: .Some(hl_color(ht.accent_primary)) }),
+        mark_deep: v.style(ui.Style { bg: .Some(hl_color(ht.border_active)) }),
+    }
+}
+
+/// Canonical horizontal divider ramp (symmetric ink -> crimson -> ink).
+pub fn ramp_divider() -> Vec<u32> {
+    [
+        botlib.highlands.COL_INK,
+        botlib.highlands.COL_RIDGE_DARK,
+        botlib.highlands.COL_WINE,
+        botlib.highlands.COL_CLAY,
+        botlib.highlands.COL_FIRE,
+        botlib.highlands.COL_CLAY,
+        botlib.highlands.COL_WINE,
+        botlib.highlands.COL_RIDGE_DARK,
+        botlib.highlands.COL_INK,
+    ]
+}
+
+/// Canonical discrete water reflection ramp from horizon down to deep river bed.
+pub fn ramp_water_down() -> Vec<u32> {
+    [
+        botlib.highlands.COL_WATER_TOP,
+        botlib.highlands.COL_WINE,
+        botlib.highlands.COL_RIDGE_DARK,
+        botlib.highlands.COL_DARK,
+        botlib.highlands.COL_WATER_BOT,
+    ]
+}
+
+/// Deterministic ordered Bayer dither pixel grid (row-major `cols * rows`).
+/// Every returned value is an exact element of `stops`.
+pub fn dither_grid(cols: u32, rows: u32, vertical: bool, use_8x8: bool, stops: [u32]) -> Vec<u32> {
+    if cols == 0u32 || rows == 0u32 { return [] }
+    let total = (cols * rows).to_u64()
+    let out = Vec.with_capacity<u32>(total)
+    let span = if vertical {
+        if rows > 1u32 { rows - 1u32 } else { 1u32 }
+    } else {
+        if cols > 1u32 { cols - 1u32 } else { 1u32 }
+    }
+    let y = 0u32
+    while y < rows {
+        let x = 0u32
+        while x < cols {
+            let pos = if vertical { y } else { x }
+            let col = if use_8x8 {
+                botlib.highlands.dither_color_8x8(x, y, pos, span, stops)
+            } else {
+                botlib.highlands.dither_color_4x4(x, y, pos, span, stops)
+            }
+            out.push(col)
+            x += 1u32
+        }
+        y += 1u32
+    }
+    out
+}
+
+/// All canonical `botlib.highlands` hex stops that may appear in `skyline_grid`.
+pub fn highlands_canonical_palette() -> Vec<u32> {
+    [
+        botlib.highlands.COL_BLACK,
+        botlib.highlands.COL_NIGHT,
+        botlib.highlands.COL_INK,
+        botlib.highlands.COL_WATER_BOT,
+        botlib.highlands.COL_RIDGE_FORE,
+        botlib.highlands.COL_DARK,
+        botlib.highlands.COL_DEEP,
+        botlib.highlands.COL_ECLIPSE_DARK,
+        botlib.highlands.COL_RIDGE_DARK,
+        botlib.highlands.COL_WINE,
+        botlib.highlands.COL_RIDGE_NEAR,
+        botlib.highlands.COL_SKY_MID,
+        botlib.highlands.COL_RIDGE_MID,
+        botlib.highlands.COL_WATER_TOP,
+        botlib.highlands.COL_CLAY,
+        botlib.highlands.COL_CRIMSON,
+        botlib.highlands.COL_RIDGE_FAR,
+        botlib.highlands.COL_SKY_LOW,
+        botlib.highlands.COL_FIRE,
+        botlib.highlands.COL_RED,
+        botlib.highlands.COL_SKY_HORIZON,
+        botlib.highlands.COL_LIGHT,
+        botlib.highlands.COL_ROSE,
+        botlib.highlands.COL_WARM,
+        botlib.highlands.COL_PALE,
+        botlib.highlands.COL_SNOW,
+        botlib.highlands.COL_IVORY,
+    ]
+}
+
+priv fn ridge_height(base: f32, amp: f32, x: u32, cols: u32, phase: f32) -> i32 {
+    let norm = if cols == 0u32 { 0.0f32 } else { (x.to_f32() / cols.to_f32()) * 480.0 }
+    let h = base
+        + amp * (0.52 * std.f32.sin(norm * 0.022 + phase)
+            + 0.28 * std.f32.sin(norm * 0.048 - phase * 1.65)
+            + 0.14 * std.f32.cos(norm * 0.105 + phase * 0.9)
+            + 0.06 * std.f32.sin(norm * 0.23 - phase * 2.1))
+    std.f32.floor(h).to_i32()
+}
+
+/// Deterministic Hudson Highlands skyline, crimson eclipse, stepped mountain ridges,
+/// beacon spire, and dithered Hudson river reflection — strictly using discrete
+/// `botlib.highlands` stops and Bayer ordered dithering (zero `mix_srgb`, zero random grain).
+pub fn skyline_grid(cols: u32, rows: u32) -> Vec<u32> {
+    if cols == 0u32 || rows == 0u32 { return [] }
+    let sky_stops = botlib.highlands.ramp_sky()
+    let water_stops = ramp_water_down()
+    let total = (cols * rows).to_u64()
+    let out = Vec.with_capacity<u32>(total)
+
+    let horizon = (rows * 68u32) / 100u32
+    let horizon_span = if horizon > 1u32 { horizon - 1u32 } else { 1u32 }
+    let water_rows = if rows > horizon { rows - horizon } else { 1u32 }
+    let water_span = if water_rows > 1u32 { water_rows - 1u32 } else { 1u32 }
+
+    let ec_x = ((cols * 72u32) / 100u32).to_i32()
+    let ec_y = ((horizon * 38u32) / 100u32).to_i32()
+    let ec_r = std.num.max<i32>(3, (horizon / 4u32).to_i32())
+    let corona_r = ec_r * 2 + 2
+
+    let beacon_x = ((cols * 24u32) / 100u32).to_i32()
+    let beacon_y = ridge_height(horizon.to_f32() * 0.84, rows.to_f32() * 0.10, beacon_x.to_u32(), cols, 1.45) - 3
+
+    let y = 0u32
+    while y < rows {
+        let yi = y.to_i32()
+        let x = 0u32
+        while x < cols {
+            let xi = x.to_i32()
+            let col = botlib.highlands.COL_INK
+            if y < horizon {
+                // 1. Ordered Bayer 8x8 dithered crimson-to-ink sky
+                col = botlib.highlands.dither_color_8x8(x, y, y, horizon_span, sky_stops)
+
+                // 2. Deterministic crisp stars in upper dark sky (no random grain)
+                if y < horizon / 3u32 && ((x * 37u32 + y * 91u32 + 13u32) % 197u32) == 0u32 {
+                    col = if (x + y) % 3u32 == 0u32 {
+                        botlib.highlands.COL_IVORY
+                    } else {
+                        botlib.highlands.COL_SNOW
+                    }
+                }
+
+                // 3. Crimson eclipse with Bayer-dithered outer halo
+                let dx = xi - ec_x
+                let dy = yi - ec_y
+                let d2 = dx * dx + dy * dy
+                if d2 <= corona_r * corona_r {
+                    let dist = std.f32.sqrt(d2.to_f32())
+                    if d2 <= ec_r * ec_r {
+                        let mx = dx + std.num.max<i32>(1, ec_r / 5)
+                        let my = dy + std.num.max<i32>(1, ec_r / 5)
+                        let dark_r = (ec_r * 85) / 100
+                        if mx * mx + my * my <= dark_r * dark_r {
+                            col = botlib.highlands.COL_ECLIPSE_DARK
+                        } else if dx > 0 && dy > 0 && d2 >= (ec_r - 1) * (ec_r - 1) {
+                            col = botlib.highlands.COL_WARM
+                        } else {
+                            col = botlib.highlands.COL_RED
+                        }
+                    } else {
+                        let ring_pos = (dist - ec_r.to_f32()).to_u32()
+                        let ring_span = std.num.max<u32>(1u32, (corona_r - ec_r).to_u32())
+                        col = botlib.highlands.dither_pair_4x4(x, y, ring_pos, ring_span, botlib.highlands.COL_FIRE, col)
+                    }
+                }
+
+                // 4. Layered Hudson Highlands mountain ridges (discrete stops + lit rim)
+                let r_far = ridge_height(horizon.to_f32() * 0.72, rows.to_f32() * 0.14, x, cols, 0.35)
+                let r_mid = ridge_height(horizon.to_f32() * 0.80, rows.to_f32() * 0.12, x, cols, 2.15)
+                let r_near = ridge_height(horizon.to_f32() * 0.86, rows.to_f32() * 0.10, x, cols, 1.45)
+                let r_fore = ridge_height(horizon.to_f32() * 0.93, rows.to_f32() * 0.06, x, cols, 3.60)
+
+                if yi >= r_far {
+                    col = if yi == r_far { botlib.highlands.COL_ROSE } else { botlib.highlands.COL_RIDGE_FAR }
+                }
+                if yi >= r_mid {
+                    col = if yi == r_mid { botlib.highlands.COL_CLAY } else { botlib.highlands.COL_RIDGE_MID }
+                }
+                if yi >= r_near {
+                    col = if yi == r_near { botlib.highlands.COL_CRIMSON } else { botlib.highlands.COL_RIDGE_NEAR }
+                }
+                if yi >= r_fore {
+                    col = botlib.highlands.COL_RIDGE_FORE
+                }
+
+                // 5. Beacon tower + crisp pixel pulse on left ridge
+                if xi == beacon_x && yi >= beacon_y && yi <= beacon_y + 4 {
+                    col = botlib.highlands.COL_RIDGE_DARK
+                }
+                let bdx = if xi >= beacon_x { xi - beacon_x } else { beacon_x - xi }
+                let bdy = if yi >= beacon_y { yi - beacon_y } else { beacon_y - yi }
+                if bdx == 0 && bdy == 0 {
+                    col = botlib.highlands.COL_IVORY
+                } else if bdx + bdy == 1 {
+                    col = botlib.highlands.COL_RED
+                } else if bdx + bdy == 2 {
+                    col = botlib.highlands.dither_pair_4x4(x, y, 1u32, 2u32, botlib.highlands.COL_FIRE, col)
+                }
+            } else {
+                // 6. Bayer 4x4 dithered Hudson river water + eclipse shimmer column
+                let wy = y - horizon
+                col = botlib.highlands.dither_color_4x4(x, y, wy, water_span, water_stops)
+                let dx_abs = if xi >= ec_x { xi - ec_x } else { ec_x - xi }
+                let half_ref = std.num.max<i32>(2, ec_r - (wy / 4u32).to_i32())
+                if dx_abs <= half_ref {
+                    let ref_col = if dx_abs <= half_ref / 2 && (wy % 2u32) == 0u32 {
+                        botlib.highlands.COL_WARM
+                    } else {
+                        botlib.highlands.COL_RED
+                    }
+                    col = botlib.highlands.dither_pair_4x4(x, y, dx_abs.to_u32(), (half_ref + 1).to_u32(), ref_col, col)
+                }
+            }
+            out.push(col)
+            x += 1u32
+        }
+        y += 1u32
+    }
+    out
+}
+
+priv fn paint_grid_strip(mut c: ui.canvas.Ctx, grid: [u32], cols: u32, y0: u32, y1: u32, cell_w: f32, cell_h: f32) {
+    let y = y0
+    while y < y1 && c.len() < 248u64 {
+        let row_off = (y * cols).to_u64()
+        let cy = ((y - y0).to_f32() + 0.5) * cell_h
+        let x = 0u32
+        while x < cols && c.len() < 248u64 {
+            let hex = grid[row_off + x.to_u64()]
+            let run_end = x + 1u32
+            while run_end < cols && grid[row_off + run_end.to_u64()] == hex {
+                run_end += 1u32
+            }
+            let p0 = ui.canvas.Pt.new(x.to_f32() * cell_w, cy)
+            let p1 = ui.canvas.Pt.new(run_end.to_f32() * cell_w, cy)
+            c.line(p0, p1, ui.canvas.StrokeStyle { width: cell_h, ink: hl_color(hex) })
+            x = run_end
+        }
+        y += 1u32
+    }
+}
+
+priv fn render_pixel_grid<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32, cols: u32, rows: u32, grid: [u32]) {
+    if cols == 0u32 || rows == 0u32 || width <= 0.0 || height <= 0.0 { return }
+    let cell_w = width / cols.to_f32()
+    let cell_h = height / rows.to_f32()
+    // Keep each strip strictly within CTX_STROKES (256) even under worst-case alternating pixels.
+    let rows_per_strip: u32 = if cols <= 48u32 { 4u32 } else if cols <= 96u32 { 2u32 } else { 1u32 }
+    v.col(key, ui.Box { w: .Fixed(width), h: .Fixed(height), gap: 0.0 }) { mut v =>
+        let y0 = 0u32
+        let strip_ix = 0u32
+        while y0 < rows {
+            let y1 = std.num.min<u32>(rows, y0 + rows_per_strip)
+            let sh = (y1 - y0).to_f32() * cell_h
+            let start = y0
+            let end = y1
+            v.canvas_static("s-${strip_ix}", ui.Size { w: width, h: sh }) { mut c =>
+                paint_grid_strip(mut c, grid, cols, start, end, cell_w, cell_h)
+            }
+            y0 = y1
+            strip_ix += 1u32
+        }
+    }
+}
+
+/// Render a deterministic ordered Bayer dither band into `ui.canvas`.
+/// Every cell uses an exact stop from `stops` via `botlib.highlands.dither_color_4x4` or `8x8`.
+pub fn dither_band_canvas<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    width: f32,
+    height: f32,
+    cell: f32,
+    vertical: bool,
+    use_8x8: bool,
+    stops: [u32],
+) {
+    let step = if cell < 2.0 { 2.0 } else { cell }
+    let raw_cols = std.f32.floor(width / step).to_u32()
+    let raw_rows = std.f32.floor(height / step).to_u32()
+    let cols = std.num.min<u32>(96u32, std.num.max<u32>(4u32, raw_cols))
+    let rows = std.num.min<u32>(64u32, std.num.max<u32>(2u32, raw_rows))
+    let grid = dither_grid(cols, rows, vertical, use_8x8, stops)
+    render_pixel_grid(mut v, key, width, height, cols, rows, grid)
+}
+
+/// Crisp horizontal Bayer-dithered crimson/ink pixel divider.
+pub fn dither_divider<Msg>(mut v: ui.View<Msg>, key: str, width: f32) {
+    let stops = ramp_divider()
+    dither_band_canvas(mut v, key, width, 4.0, 2.0, false, false, stops)
+}
+
+/// Horizontal Bayer-dithered accent strip for shell headers, approval cards, and handoff panels.
+pub fn dither_accent_strip<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32, stops: [u32]) {
+    dither_band_canvas(mut v, key, width, height, 2.0, false, false, stops)
+}
+
+/// Hudson Highlands skyline hero canvas using deterministic Bayer dithering across
+/// sky, eclipse halo, mountain ridges, beacon spire, and water reflection.
+pub fn highlands_skyline_hero<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32) {
+    let cols = std.num.min<u32>(96u32, std.num.max<u32>(32u32, std.f32.floor(width / 4.0).to_u32()))
+    let rows = std.num.min<u32>(48u32, std.num.max<u32>(18u32, std.f32.floor(height / 4.0).to_u32()))
+    let grid = skyline_grid(cols, rows)
+    render_pixel_grid(mut v, key, width, height, cols, rows, grid)
+}
