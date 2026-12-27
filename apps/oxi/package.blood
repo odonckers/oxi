@@ -6,6 +6,6 @@ Package {
     ffi: .Some { value: Ffi {} }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
-        Dep { name: "botlib", allow_ffi: true, caps: [.Process], source: .Git { url: "file:///Users/odonckers/dev/projects/botd/botlib", rev: "25fdb1ce3d70da1cd2a3e3c306247f80291199ff" } }
+        Dep { name: "botlib", allow_ffi: true, caps: [.Process], source: .Git { url: "https://github.com/odonckers/botlib.git", rev: "25fdb1ce3d70da1cd2a3e3c306247f80291199ff" } }
     ]
 }
