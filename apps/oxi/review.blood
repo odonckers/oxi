@@ -1,13 +1,19 @@
 namespace oxi
 
+/// Explicit confirmation guard for both choice approvals (`answer`) and
+/// free-text agent decisions (`answer_text`), bound to one `(selection, epoch)`.
 @derive(Eq) struct Review {
     selection: u64,
     epoch: u64,
     request: str,
-    option: str,
+    option: str = "",
+    free_text: str = "",
 }
 
 fn confirm(mut c: botlib.client.Client, selection: u64, review: Review, command: str) -> std.bytes.Bytes {
     if selection != review.selection { return std.bytes.Bytes.new() }
+    if !review.free_text.is_empty() && review.option.is_empty() {
+        return c.answer_text(review.epoch, command, review.request, review.free_text)
+    }
     c.answer(review.epoch, command, review.request, review.option)
 }

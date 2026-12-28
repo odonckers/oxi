@@ -1,17 +1,113 @@
 namespace oxi
 
-// ui.run borrows its callback environment. Keep sole ownership of the linear
-// session here and lend its client to the view between I/O operations.
-fn new_link() -> Mutex<botlib.local.Session> {
-    Mutex.new(botlib.local.session("", botlib.client.open("")))
+priv fn substr(s: str, start: u64, end: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(end - start)
+    for i in start..end {
+        out.push_byte(s.byte(i))
+    }
+    out.to_str() ?? ""
 }
 
-fn shutdown(move link: Mutex<botlib.local.Session>) needs { std.os.Libc } {
-    botlib.local.Session.close(link.into_inner())
+/// Parse an explicit daemon endpoint URI or absolute Unix socket path into `botlib.transport.Endpoint`.
+/// Supports:
+/// - `/abs/path/to/botd.sock` or `unix:///abs/path/to/botd.sock`
+/// - `tcp://host:port` / `tls://host:port` (attaching optional bearer token or pairing proof)
+/// - `ssh://user@host` (stdio bridge via `ssh <target> botd stdio`)
+fn build_endpoint(raw: str, token: str, pair_proof: str, pair_device: str) -> Option<botlib.transport.Endpoint> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return .None }
+    if trimmed.starts_with("/") {
+        if trimmed.len() < 2 { return .None }
+        return .Some(.Unix { path: trimmed })
+    }
+    if trimmed.starts_with("ssh://") {
+        let host_part = substr(trimmed, 6, trimmed.len()).trim()
+        if host_part.is_empty() { return .None }
+        return .Some(.Bridge { program: "ssh", args: [host_part, "botd", "stdio"] })
+    }
+    let .Some(ep) = botlib.transport.parse_endpoint(trimmed) else { return .None }
+    match ep {
+        .Unix { path } => .Some(.Unix { path: path }),
+        .Tcp { target } => {
+            let updated = botlib.transport.TcpEndpoint {
+                host: target.host,
+                port: target.port,
+                server_name: target.server_name,
+                pin_sha256: target.pin_sha256,
+                token: token.trim(),
+                pair_proof: pair_proof.trim(),
+                pair_device_name: pair_device.trim(),
+                peer_host: target.peer_host,
+            }
+            .Some(.Tcp { target: updated })
+        },
+        .Bridge { program, args } => .Some(.Bridge { program: program, args: args }),
+    }
 }
 
-fn connect(link: Mutex<botlib.local.Session>, mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.os.Libc } {
+fn endpoint_label(ep: botlib.transport.Endpoint) -> str {
+    match ep {
+        .Unix { path } => "unix://$path",
+        .Tcp { target } => "tcp://${target.host}:${target.port}",
+        .Bridge { program, args } => {
+            if !args.is_empty() { "ssh://${args[0]}" } else { program.clone() }
+        },
+    }
+}
+
+linear struct HostSlot {
+    alias: str,
+    session: botlib.transport.HostSession,
+}
+
+fn close_slot(move slot: Option<HostSlot>) needs { std.os.Libc, std.sys.Process } {
+    if move slot is .Some(s) {
+        let HostSlot { session, .. } = move s
+        botlib.transport.HostSession.close(move session)
+    }
+}
+
+// ui.run borrows its callback environment. Keep sole ownership of all linear
+// HostSession handles here (active thread session + up to 4 concurrent host shell sessions)
+// and lend projected Clients to UI State between I/O operations.
+linear struct LinkPool {
+    thread: botlib.transport.HostSession,
+    shell0: Option<HostSlot> = .None,
+    shell1: Option<HostSlot> = .None,
+    shell2: Option<HostSlot> = .None,
+    shell3: Option<HostSlot> = .None,
+}
+
+fn empty_session() -> botlib.transport.HostSession {
+    botlib.transport.host_session(.Unix { path: "" }, botlib.client.open(""))
+}
+
+fn new_link() -> Mutex<LinkPool> {
+    Mutex.new(LinkPool { thread: empty_session() })
+}
+
+fn shutdown(move link: Mutex<LinkPool>) needs { std.os.Libc, std.sys.Process } {
+    let LinkPool { thread, shell0, shell1, shell2, shell3 } = link.into_inner()
+    botlib.transport.HostSession.close(move thread)
+    close_slot(move shell0)
+    close_slot(move shell1)
+    close_slot(move shell2)
+    close_slot(move shell3)
+}
+
+fn reset_thread_session(link: Mutex<LinkPool>, ep: botlib.transport.Endpoint) needs { std.os.Libc, std.sys.Process } {
+    link.with { mut pool =>
+        let old = std.mem.replace(mut pool.thread, botlib.transport.host_session(ep.clone(), botlib.client.open("")))
+        botlib.transport.HostSession.close(move old)
+    }
+}
+
+fn connect(link: Mutex<LinkPool>, mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.os.Libc, std.sys.Process } {
     if s.online { return }
+    let .Some(ep) = build_endpoint(s.path, s.host_token, s.host_pair_code, s.host_pair_device) else {
+        s.status = "Invalid endpoint (use /path, unix:///, tcp://host:port, or ssh://host)"
+        return
+    }
     if !s.catalog && s.target.trim().is_empty() {
         s.status = "Enter a bot name or thread ID"
         return
@@ -21,38 +117,33 @@ fn connect(link: Mutex<botlib.local.Session>, mut s: State, mut cmds: ui.Cmds<Ms
         s.draft = ""
         s.details = false
         s.review = .None
-        s.client = if s.catalog { botlib.client.inventory(s.path) }
+        s.client = if s.catalog { botlib.client.shell(s.path) }
             else if s.bot { botlib.client.resolve(s.path, s.target) }
             else { botlib.client.open(s.target) }
-        reset_session(link, s.path)
+        reset_thread_session(link, ep.clone())
         s.changed = false
     }
     s.selection += 1
-    s.online = link.with { mut session =>
-        std.mem.swap(mut session.client, mut s.client)
-        let connected = session.connect()
-        std.mem.swap(mut session.client, mut s.client)
+    s.online = link.with { mut pool =>
+        std.mem.swap(mut pool.thread.client, mut s.client)
+        let connected = pool.thread.connect()
+        std.mem.swap(mut pool.thread.client, mut s.client)
         connected
     }
     if s.online {
         s.settings = false
         s.status = "Connecting"
         cmds.send(.Tick(s.selection))
-    } else { s.status = "Cannot verify local socket" }
-}
-
-fn reset_session(link: Mutex<botlib.local.Session>, path: str) needs { std.os.Libc } {
-    link.with { mut session =>
-        let old = std.mem.replace(mut session, botlib.local.session(path, botlib.client.open("")))
-        old.close()
+    } else {
+        s.status = "Cannot connect to endpoint"
     }
 }
 
-fn disconnect(link: Mutex<botlib.local.Session>, mut s: State, why: str) needs { std.os.Libc } {
-    link.with { mut session =>
-        std.mem.swap(mut session.client, mut s.client)
-        session.disconnect()
-        std.mem.swap(mut session.client, mut s.client)
+fn disconnect(link: Mutex<LinkPool>, mut s: State, why: str) needs { std.os.Libc, std.sys.Process } {
+    link.with { mut pool =>
+        std.mem.swap(mut pool.thread.client, mut s.client)
+        pool.thread.disconnect()
+        std.mem.swap(mut pool.thread.client, mut s.client)
     }
     s.online = false
     s.selection += 1
@@ -60,29 +151,263 @@ fn disconnect(link: Mutex<botlib.local.Session>, mut s: State, why: str) needs {
     s.status = why.clone()
 }
 
-fn transmit(link: Mutex<botlib.local.Session>, mut s: State, data: std.bytes.Bytes) needs { std.os.Libc } {
+fn transmit(link: Mutex<LinkPool>, mut s: State, data: std.bytes.Bytes) needs { std.os.Libc, std.sys.Process } {
     if data.is_empty() { return }
-    let ok = link.with { mut session =>
-        std.mem.swap(mut session.client, mut s.client)
-        let sent = session.write(data.view_of(), 50)
-        std.mem.swap(mut session.client, mut s.client)
+    let ok = link.with { mut pool =>
+        std.mem.swap(mut pool.thread.client, mut s.client)
+        let sent = pool.thread.write(data.view_of(), 50)
+        std.mem.swap(mut pool.thread.client, mut s.client)
         sent
     }
     if !ok { disconnect(link, mut s, "Write failed") }
 }
 
-fn tick(link: Mutex<botlib.local.Session>, mut s: State) needs { std.os.Libc } {
-    let epoch = s.client.epoch
-    let result = link.with { mut session =>
-        std.mem.swap(mut session.client, mut s.client)
-        let progress = session.poll(0)
-        std.mem.swap(mut session.client, mut s.client)
-        progress
+priv fn slot_matches(slot: Option<HostSlot>, alias: str) -> bool {
+    match slot {
+        .Some(hs) => hs.alias == alias,
+        .None => false,
     }
-    if result is .Closed {
-        disconnect(link, mut s, "Connection closed")
+}
+
+priv fn install_slot(mut slot: Option<HostSlot>, alias: str, ep: botlib.transport.Endpoint) -> bool needs { std.os.Libc, std.sys.Process } {
+    let sess = botlib.transport.host_session(ep.clone(), botlib.client.shell(alias))
+    let ok = sess.connect()
+    close_slot(std.mem.replace(mut slot, .Some(HostSlot { alias: alias.clone(), session: move sess })))
+    ok
+}
+
+fn connect_host_shell(
+    link: Mutex<LinkPool>,
+    mut s: State,
+    alias: str,
+    role: str,
+    ep: botlib.transport.Endpoint,
+    mut cmds: ui.Cmds<Msg>,
+) needs { std.os.Libc, std.sys.Process } {
+    let clean_alias = if alias.trim().is_empty() { "local" } else { alias.trim() }
+    let clean_role = if role.trim().is_empty() { "workstation" } else { role.trim() }
+    if s.registry.find(clean_alias) is .None {
+        let _ = s.registry.register(botlib.hosts.HostConfig {
+            alias: clean_alias.clone(),
+            role: clean_role.clone(),
+            endpoint: ep.clone(),
+        })
+    }
+    let connected = link.with { mut pool =>
+        if slot_matches(pool.shell0, clean_alias) || pool.shell0 is .None {
+            install_slot(mut pool.shell0, clean_alias, ep.clone())
+        } else if slot_matches(pool.shell1, clean_alias) || pool.shell1 is .None {
+            install_slot(mut pool.shell1, clean_alias, ep.clone())
+        } else if slot_matches(pool.shell2, clean_alias) || pool.shell2 is .None {
+            install_slot(mut pool.shell2, clean_alias, ep.clone())
+        } else {
+            install_slot(mut pool.shell3, clean_alias, ep.clone())
+        }
+    }
+    s.active_host = clean_alias.clone()
+    if connected {
+        let _ = s.registry.set_state(clean_alias, .Connecting, "")
+        s.hosts_online = true
+        s.show_add_host = false
+        s.status = "Connecting to $clean_alias"
+        s.selection += 1
+        cmds.send(.Tick(s.selection))
+    } else {
+        let _ = s.registry.set_state(clean_alias, .Error, "Cannot connect")
+        s.status = "Cannot connect to $clean_alias"
+    }
+}
+
+fn remove_host_shell(link: Mutex<LinkPool>, mut s: State, alias: str) needs { std.os.Libc, std.sys.Process } {
+    link.with { mut pool =>
+        if slot_matches(pool.shell0, alias) { close_slot(std.mem.replace(mut pool.shell0, .None)) }
+        if slot_matches(pool.shell1, alias) { close_slot(std.mem.replace(mut pool.shell1, .None)) }
+        if slot_matches(pool.shell2, alias) { close_slot(std.mem.replace(mut pool.shell2, .None)) }
+        if slot_matches(pool.shell3, alias) { close_slot(std.mem.replace(mut pool.shell3, .None)) }
+    }
+    let _ = s.registry.remove(alias)
+    if s.active_host == alias {
+        s.active_host = if !s.registry.hosts.is_empty() { s.registry.hosts[0].alias.clone() } else { "" }
+        s.shell_client = botlib.client.shell(s.active_host)
+    }
+}
+
+priv fn poll_slot(mut slot: Option<HostSlot>, mut s: State) -> bool needs { std.os.Libc, std.sys.Process } {
+    if std.mem.replace(mut slot, .None) is .Some(hs) {
+        let _ = hs.session.poll(0)
+        let _ = s.registry.sync_client(hs.alias, hs.session.client)
+        if hs.alias == s.active_host {
+            s.shell_client = hs.session.client.clone()
+        }
+        let alive = !hs.session.client.closed
+        close_slot(std.mem.replace(mut slot, .Some(move hs)))
+        return alive
+    }
+    false
+}
+
+priv fn write_slot(mut slot: Option<HostSlot>, alias: str, mut shell_client: botlib.client.Client, data: std.bytes.Bytes) -> bool
+    needs { std.os.Libc, std.sys.Process } {
+    if std.mem.replace(mut slot, .None) is .Some(hs) {
+        let ok = false
+        if hs.alias == alias {
+            std.mem.swap(mut hs.session.client, mut shell_client)
+            ok = hs.session.write(data.view_of(), 50)
+            std.mem.swap(mut hs.session.client, mut shell_client)
+        }
+        close_slot(std.mem.replace(mut slot, .Some(move hs)))
+        return ok
+    }
+    false
+}
+
+/// Transmit a shell-level command (`submit_task`, `handoff_task`, `create_session`,
+/// `create_project`, `review_peer_task`, `decide_peer_task`, etc.) on the active host's shell link.
+/// Falls back to the primary link if it is running in catalog/shell mode.
+fn transmit_shell(link: Mutex<LinkPool>, mut s: State, data: std.bytes.Bytes) needs { std.os.Libc, std.sys.Process } {
+    if data.is_empty() { return }
+    if s.catalog && s.online {
+        transmit(link, mut s, data)
         return
     }
-    if !s.client.live || epoch != s.client.epoch { s.review = .None }
-    s.status = if s.client.live { "Connected" } else { "Synchronizing" }
+    let alias = s.active_host.clone()
+    if alias.is_empty() { return }
+    let ok = link.with { mut pool =>
+        if slot_matches(pool.shell0, alias) {
+            write_slot(mut pool.shell0, alias, mut s.shell_client, data.clone())
+        } else if slot_matches(pool.shell1, alias) {
+            write_slot(mut pool.shell1, alias, mut s.shell_client, data.clone())
+        } else if slot_matches(pool.shell2, alias) {
+            write_slot(mut pool.shell2, alias, mut s.shell_client, data.clone())
+        } else if slot_matches(pool.shell3, alias) {
+            write_slot(mut pool.shell3, alias, mut s.shell_client, data.clone())
+        } else {
+            false
+        }
+    }
+    if !ok { s.status = "Shell command failed on $alias" }
+}
+
+/// Open a thread or resolve a bot on a specific registered host while keeping all host shell links alive.
+fn open_thread_on_host(
+    link: Mutex<LinkPool>,
+    mut s: State,
+    host_alias: str,
+    target: str,
+    is_bot_name: bool,
+    mut cmds: ui.Cmds<Msg>,
+) needs { std.os.Libc, std.sys.Process } {
+    if !s.client.unknown.is_empty() { return }
+    let .Some(entry) = s.registry.find(host_alias) else { return }
+    if s.online { disconnect(link, mut s, "Switching thread") }
+    s.active_host = host_alias.clone()
+    s.path = endpoint_label(entry.endpoint)
+    s.catalog = false
+    s.bot = is_bot_name
+    s.target = target.clone()
+    s.draft = ""
+    s.details = false
+    s.review = .None
+    s.client = if is_bot_name {
+        botlib.client.resolve(host_alias, target)
+    } else {
+        botlib.client.open(target)
+    }
+    reset_thread_session(link, entry.endpoint)
+    s.changed = false
+    s.selection += 1
+    s.online = link.with { mut pool =>
+        std.mem.swap(mut pool.thread.client, mut s.client)
+        let connected = pool.thread.connect()
+        std.mem.swap(mut pool.thread.client, mut s.client)
+        connected
+    }
+    if s.online {
+        s.settings = false
+        s.compact_pane = .Thread
+        s.status = "Connecting to $host_alias"
+        cmds.send(.Tick(s.selection))
+    } else {
+        s.status = "Cannot open thread on $host_alias"
+    }
+}
+
+fn tick(link: Mutex<LinkPool>, mut s: State) needs { std.os.Libc, std.sys.Process } {
+    // 1. Poll active thread session (if online)
+    if s.online {
+        let epoch = s.client.epoch
+        let result = link.with { mut pool =>
+            std.mem.swap(mut pool.thread.client, mut s.client)
+            let progress = pool.thread.poll(0)
+            std.mem.swap(mut pool.thread.client, mut s.client)
+            progress
+        }
+        if result is .Closed {
+            disconnect(link, mut s, "Connection closed")
+        } else {
+            if !s.client.live || epoch != s.client.epoch { s.review = .None }
+            if s.catalog && s.client.live {
+                let alias = if s.active_host.is_empty() {
+                    if !s.client.host.server.is_empty() { s.client.host.server.clone() } else { "local" }
+                } else { s.active_host.clone() }
+                if s.registry.find(alias) is .None {
+                    if build_endpoint(s.path, s.host_token, s.host_pair_code, s.host_pair_device) is .Some(ep) {
+                        let _ = s.registry.register(botlib.hosts.HostConfig { alias: alias.clone(), role: "workstation", endpoint: ep })
+                    }
+                }
+                let _ = s.registry.sync_client(alias, s.client)
+                s.active_host = alias
+                s.shell_client = s.client.clone()
+            }
+            s.status = if s.client.live { "Connected" } else { "Synchronizing" }
+        }
+    }
+
+    // 2. Poll all registered multi-host shell sessions concurrently
+    let any_shell = link.with { mut pool =>
+        let a0 = poll_slot(mut pool.shell0, mut s)
+        let a1 = poll_slot(mut pool.shell1, mut s)
+        let a2 = poll_slot(mut pool.shell2, mut s)
+        let a3 = poll_slot(mut pool.shell3, mut s)
+        a0 || a1 || a2 || a3
+    }
+    s.hosts_online = any_shell
+    if !s.online && any_shell {
+        let n = s.registry.connected_count()
+        s.status = if n > 0 { "$n host(s) connected" } else { "Synchronizing hosts" }
+    }
+}
+
+/// Synchronize a single-link `botlib.client.WorkspaceClient` (concurrent shell + active thread
+/// projection over one Wire v1 connection) directly into Oxi's UI State and `HostRegistry`.
+pub fn sync_workspace_projection(
+    mut s: State,
+    alias: str,
+    role: str,
+    endpoint: botlib.transport.Endpoint,
+    w: botlib.client.WorkspaceClient,
+) {
+    if s.registry.find(alias) is .None {
+        let _ = s.registry.register(botlib.hosts.HostConfig {
+            alias: alias.clone(),
+            role: role.clone(),
+            endpoint: endpoint.clone(),
+        })
+    }
+    let _ = s.registry.sync_workspace(alias, w)
+    s.active_host = alias.clone()
+    s.shell_client = w.shell.clone()
+    s.client = w.thread.clone()
+    s.online = !w.closed && (w.shell_live() || w.thread_live())
+    s.hosts_online = w.shell_live()
+    s.catalog = !w.thread_live() && w.shell_live()
+    s.status = if w.closed {
+        if w.error.is_empty() { "Disconnected" } else { "Host error · ${w.error}" }
+    } else if w.thread_live() {
+        "Connected · ${w.host.server}"
+    } else if w.shell_live() {
+        "Shell live · ${w.host.server}"
+    } else {
+        "Synchronizing"
+    }
 }

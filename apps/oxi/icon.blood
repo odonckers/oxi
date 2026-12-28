@@ -1,12 +1,18 @@
 namespace oxi.icon
 
-// The same sixteen-cell mark at every iconset scale, from 16 to 1024.
+// Hudson Highlands 16-cell Oxi mark with deterministic Bayer 4x4 dithered background.
 fn raster(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let rows = [
         "................", "................", ".....++++++.....", "...++######++...",
         "...###....###...", "..+##......##+..", "..###..#...###..", "..###.##.#.###..",
         "..###.#.##.###..", "..###...#..###..", "..+##......##+..", "...###....###...",
         "...++######++...", ".....++++++.....", "................", "................"
+    ]
+    let bg_stops = [
+        botlib.highlands.COL_INK,
+        botlib.highlands.COL_DARK,
+        botlib.highlands.COL_RIDGE_DARK,
+        botlib.highlands.COL_WINE,
     ]
     let b = std.bytes.Bytes.with_capacity(3145782)
     b.push_str("BM")
@@ -22,21 +28,21 @@ fn raster(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     b.push_u32_le(3145728)
     for _ in 0..4 { b.push_u32_le(0) }
     for y in 0..1024 {
+        let cell_y = (15 - y / 64).to_u32()
         for x in 0..1024 {
-            let pixel = rows[15 - y / 64].byte(x / 64)
-            if pixel == 35 {
-                b.push_byte(89)
-                b.push_byte(99)
-                b.push_byte(255)
+            let cell_x = (x / 64).to_u32()
+            let pixel = rows[cell_y.to_u64()].byte(cell_x.to_u64())
+            let hex = if pixel == 35 {
+                botlib.highlands.COL_RED
             } else if pixel == 43 {
-                b.push_byte(57)
-                b.push_byte(48)
-                b.push_byte(194)
+                botlib.highlands.COL_FIRE
             } else {
-                b.push_byte(32)
-                b.push_byte(22)
-                b.push_byte(22)
+                botlib.highlands.dither_color_4x4(cell_x, cell_y, cell_y, 15u32, bg_stops)
             }
+            // BMP stores 24-bit pixels in BGR byte order.
+            b.push_byte(botlib.highlands.rgb_b(hex))
+            b.push_byte(botlib.highlands.rgb_g(hex))
+            b.push_byte(botlib.highlands.rgb_r(hex))
         }
     }
     std.sys.Fs.write(path, b.into_vec())?
