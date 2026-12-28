@@ -45,14 +45,14 @@ test "synthetic Oxi request is read only" {
     let screen = smoke(fixture())
     assert screen is .Some(view)
         && view.text == "Rowan · Waiting for approval\nRead CHANGELOG.md"
-        && view.bg_hex == botlib.highlands.COL_INK
+        && view.bg_hex == botlib.highlands.COL_NATIVE_BG
         && view.accent_hex == botlib.highlands.COL_FIRE
     assert smoke("{}") is .None
 }
 
 test "synthetic Oxi highlands palette, federated host registry, and free-text decision" {
     let ht = botlib.highlands.theme()
-    assert ht.bg_canvas == botlib.highlands.COL_INK && ht.accent_primary == botlib.highlands.COL_FIRE
+    assert ht.bg_canvas == botlib.highlands.COL_NATIVE_BG && ht.accent_primary == botlib.highlands.COL_FIRE
     let stops = botlib.highlands.ramp_crimson()
     let c0 = botlib.highlands.dither_color_4x4(0u32, 0u32, 0u32, 15u32, stops)
     let c1 = botlib.highlands.dither_color_4x4(15u32, 3u32, 15u32, 15u32, stops)

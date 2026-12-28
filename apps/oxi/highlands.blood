@@ -31,6 +31,7 @@ struct HighlandsStyles {
     card_active: ui.StyleId,
     card_alert: ui.StyleId,
     card_handoff: ui.StyleId,
+    hairline: ui.StyleId,
     btn_primary: ui.StyleId,
     btn_secondary: ui.StyleId,
     btn_selected: ui.StyleId,
@@ -98,18 +99,21 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             pad: ui.Insets.all(10.0),
         }),
         card_alert: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.accent_primary)),
-            border_w: 1.5,
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_active)),
+            border_w: 1.0,
             radius: 8.0,
             pad: ui.Insets.all(12.0),
         }),
         card_handoff: v.style(ui.Style {
-            bg: .Some(hl_color(botlib.highlands.COL_RIDGE_FORE)),
-            border: .Some(hl_color(ht.border_active)),
+            bg: .Some(hl_color(ht.bg_surface)),
+            border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 8.0,
             pad: ui.Insets.all(10.0),
+        }),
+        hairline: v.style(ui.Style {
+            bg: .Some(hl_color(ht.border_subtle)),
         }),
         btn_primary: v.style(ui.Style {
             bg: .Some(hl_color(ht.accent_primary)),
@@ -142,16 +146,19 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             pad: ui.Insets.xy(10.0, 6.0),
         }),
         btn_danger: v.style(ui.Style {
-            bg: .Some(hl_color(botlib.highlands.COL_CRIMSON)),
-            hover_bg: .Some(hl_color(ht.accent_bright)),
-            color: .Some(hl_color(ht.text_primary)),
+            bg: .Some(hl_color(ht.bg_elevated)),
+            hover_bg: .Some(hl_color(botlib.highlands.COL_WINE)),
+            border: .Some(hl_color(ht.border_active)),
+            hover_border: .Some(hl_color(ht.accent_primary)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.accent_soft)),
             font: ui.Font.sized(12.5, 0),
             radius: 7.0,
             pad: ui.Insets.xy(10.0, 6.0),
         }),
         btn_tab: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_surface)),
-            hover_bg: .Some(hl_color(ht.border_subtle)),
+            hover_bg: .Some(hl_color(ht.bg_elevated)),
             border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             color: .Some(hl_color(ht.text_muted)),
@@ -162,7 +169,7 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
         btn_tab_active: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_selected)),
             hover_bg: .Some(hl_color(ht.border_active)),
-            border: .Some(hl_color(ht.accent_primary)),
+            border: .Some(hl_color(ht.border_active)),
             border_w: 1.0,
             color: .Some(hl_color(ht.text_primary)),
             font: ui.Font.sized(12.0, 0),
@@ -178,8 +185,8 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.text_primary)),
         }),
         section_hdr: v.style(ui.Style {
-            font: ui.Font.sized(11.5, 0),
-            color: .Some(hl_color(ht.accent_soft)),
+            font: ui.Font.sized(11.0, 0),
+            color: .Some(hl_color(ht.text_muted)),
         }),
         body: v.style(ui.Style {
             font: ui.Font.sized(13.0, 0),
@@ -194,8 +201,8 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.text_muted)),
         }),
         badge_ok: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.status_ok)),
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 5.0,
             pad: ui.Insets.xy(7.0, 3.0),
@@ -203,8 +210,8 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.status_ok)),
         }),
         badge_warn: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.status_warn)),
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 5.0,
             pad: ui.Insets.xy(7.0, 3.0),
@@ -212,22 +219,22 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.status_warn)),
         }),
         badge_err: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.status_err)),
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_active)),
             border_w: 1.0,
             radius: 5.0,
             pad: ui.Insets.xy(7.0, 3.0),
             font: ui.Font.sized(11.0, 0),
-            color: .Some(hl_color(ht.status_err)),
+            color: .Some(hl_color(ht.accent_soft)),
         }),
         badge_role: v.style(ui.Style {
-            bg: .Some(hl_color(ht.border_subtle)),
-            border: .Some(hl_color(ht.border_active)),
+            bg: .Some(hl_color(ht.bg_elevated)),
+            border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 5.0,
             pad: ui.Insets.xy(6.0, 2.0),
             font: ui.Font.sized(11.0, 0),
-            color: .Some(hl_color(ht.text_secondary)),
+            color: .Some(hl_color(ht.text_muted)),
         }),
         user_bubble: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_selected)),
@@ -246,7 +253,7 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.text_secondary)),
         }),
         tool_bubble: v.style(ui.Style {
-            bg: .Some(hl_color(botlib.highlands.COL_NIGHT)),
+            bg: .Some(hl_color(ht.bg_canvas)),
             border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 6.0,
@@ -255,7 +262,7 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
         }),
         mark_bright: v.style(ui.Style { bg: .Some(hl_color(ht.accent_bright)) }),
         mark_mid: v.style(ui.Style { bg: .Some(hl_color(ht.accent_primary)) }),
-        mark_deep: v.style(ui.Style { bg: .Some(hl_color(ht.border_active)) }),
+        mark_deep: v.style(ui.Style { bg: .Some(hl_color(botlib.highlands.COL_CLAY)) }),
     }
 }
 
@@ -544,9 +551,14 @@ pub fn dither_band_canvas<Msg>(
     render_pixel_grid(mut v, key, width, height, cols, rows, grid)
 }
 
+/// Calm 1px native neutral hairline divider between normal chrome sections.
+pub fn hairline_divider<Msg>(mut v: ui.View<Msg>, key: str, st: HighlandsStyles) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st.hairline })
+}
+
 /// Crisp horizontal Bayer-dithered crimson/ink pixel divider.
 pub fn dither_divider<Msg>(mut v: ui.View<Msg>, key: str, width: f32) {
-    let stops = ramp_divider()
+    let stops = botlib.highlands.ramp_native_accent()
     dither_band_canvas(mut v, key, width, 4.0, 2.0, false, false, stops)
 }
 

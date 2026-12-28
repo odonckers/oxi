@@ -45,7 +45,7 @@ priv fn journal_lines(raw: std.json.Value) -> Vec<str> {
 
 priv fn draw_topbar(s: State, st: HighlandsStyles, vw: f32, compact: bool, mut v: ui.View<Msg>) {
     let band_w = std.num.max<f32>(200.0, vw - 20.0)
-    dither_accent_strip(mut v, "top-dither", band_w, 6.0, botlib.highlands.ramp_crimson())
+    dither_accent_strip(mut v, "top-dither", band_w, 4.0, botlib.highlands.ramp_native_accent())
     let pending_total = s.registry.pending_decision_count() + s.client.pending.len()
     let connected_hosts = s.registry.connected_count()
     v.row("bar", ui.Box { gap: 10.0, style: st.topbar }) { mut v =>
@@ -139,7 +139,7 @@ priv fn draw_left_nav(s: State, st: HighlandsStyles, rail_w: f32, mut v: ui.View
             }
         }
 
-        dither_divider(mut v, "div-bots", div_w)
+        hairline_divider(mut v, "div-bots", st)
 
         // 2. VISIBLE FEDERATED BOTS
         let fed_bots = s.registry.federated_bots()
@@ -171,7 +171,7 @@ priv fn draw_left_nav(s: State, st: HighlandsStyles, rail_w: f32, mut v: ui.View
             }
         }
 
-        dither_divider(mut v, "div-projects", div_w)
+        hairline_divider(mut v, "div-projects", st)
 
         // 3. PROJECTS
         let host_entry = active_host_entry(s)
@@ -200,7 +200,7 @@ priv fn draw_left_nav(s: State, st: HighlandsStyles, rail_w: f32, mut v: ui.View
             }
         }
 
-        dither_divider(mut v, "div-sessions", div_w)
+        hairline_divider(mut v, "div-sessions", st)
 
         // 4. SESSIONS & THREADS
         v.row("sess-hdr", ui.Box { gap: 6.0 }) { mut v =>
@@ -271,10 +271,10 @@ priv fn draw_approval_cards(s: State, c: botlib.client.Client, st: HighlandsStyl
     let strip_w = std.num.max<f32>(180.0, center_w - 56.0)
     for request in c.pending {
         v.col("review-${request.id}", ui.Box { style: st.card_alert, gap: 8.0 }) { mut v =>
-            dither_accent_strip(mut v, "accent", strip_w, 4.0, botlib.highlands.ramp_crimson())
+            dither_accent_strip(mut v, "accent", strip_w, 3.0, botlib.highlands.ramp_native_accent())
             v.row("hdr", ui.Box { gap: 8.0 }) { mut v =>
-                let kind_lbl = if request.agent { "AGENT DECISION" } else { "HARNESS APPROVAL" }
-                v.text("kind", kind_lbl, st.badge_warn)
+                let kind_lbl = if request.agent { "Agent Decision" } else { "Approval" }
+                v.text_box("kind", kind_lbl, .Hug, .Hug, st.badge_warn)
                 if !request.turn.is_empty() {
                     v.text("turn", "Turn ${request.turn}", st.muted)
                 }
@@ -387,7 +387,7 @@ priv fn draw_center_pane(s: State, st: HighlandsStyles, center_w: f32, mut v: ui
             }
         } else {
             // LIVE ACTIVE THREAD VIEW
-            dither_accent_strip(mut v, "thread-dither", hero_w, 4.0, botlib.highlands.ramp_sky())
+            dither_accent_strip(mut v, "thread-dither", hero_w, 3.0, botlib.highlands.ramp_native_accent())
             v.row("thread-hdr", ui.Box { gap: 8.0 }) { mut v =>
                 let thread_title = if c.title.is_empty() { c.thread.clone() } else { c.title.clone() }
                 v.text_box("title", thread_title, .Fill, .Hug, st.title_lg)
@@ -523,8 +523,8 @@ priv fn draw_right_tasks_rail(s: State, st: HighlandsStyles, rail_w: f32, mut v:
     let sh = active_shell_client(s)
     let strip_w = std.num.max<f32>(180.0, rail_w - 24.0)
     v.col("tasks-rail", ui.Box { w: if rail_w > 0.0 { .Fixed(rail_w) } else { .Fill }, h: .Fill, style: st.rail, gap: 8.0 }) { mut v =>
-        dither_accent_strip(mut v, "tasks-dither", strip_w, 4.0, botlib.highlands.ramp_crimson())
         v.text_box("hdr", "TASKS & PEER HANDOFFS", .Fill, .Hug, st.section_hdr)
+        hairline_divider(mut v, "tasks-div", st)
         v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
             v.button_box("t-board", "Board", .Fill, .Fixed(28.0), if s.right_tab == .Board { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.Board))
             v.button_box("t-new", "+ Task", .Fill, .Fixed(28.0), if s.right_tab == .NewTask { st.btn_tab_active } else { st.btn_tab }, .SetRightTab(.NewTask))
@@ -558,7 +558,7 @@ priv fn draw_right_tasks_rail(s: State, st: HighlandsStyles, rail_w: f32, mut v:
                             v.row("top", ui.Box { gap: 6.0 }) { mut v =>
                                 let title = if task.title.is_empty() { task.id.clone() } else { task.title.clone() }
                                 v.text_box("title", title, .Fill, .Hug, st.body_bright)
-                                v.text("phase", task.phase, st.badge_role)
+                                v.text_box("phase", task.phase, .Hug, .Hug, st.badge_role)
                             }
                             let owner = if task.bot.is_empty() { "unassigned" } else { task.bot.clone() }
                             v.label_styled("owner $owner@$host_alias · ${task.doing}", st.muted)
