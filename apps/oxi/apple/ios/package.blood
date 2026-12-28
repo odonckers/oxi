@@ -5,6 +5,6 @@ Package {
             "setEditable:", "setAdjustsFontForContentSizeCategory:", "text", "title", "isEqualToString:"]
     } }
     deps: [
-        Dep { name: "botlib", allow_ffi: true, caps: [.Process], source: .Git { url: "https://github.com/odonckers/botlib.git", rev: "5c0dd00d0d784d07d3eeac071112cefe0af04436" } }
+        Dep { name: "botlib", allow_ffi: true, caps: [.Process], source: .Git { url: "https://github.com/odonckers/botlib.git", rev: "f136c36c01f6e1ed446bbad90d22cce37140b170" } }
     ]
 }

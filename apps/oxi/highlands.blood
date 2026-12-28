@@ -21,21 +21,29 @@ pub fn highlands_ui_theme() -> ui.Theme {
     }
 }
 
-/// Pre-registered Hudson Highlands UI styles derived from `botlib.highlands.theme()`.
+/// OpenCode-aligned monochrome styles with background-color panel cover-over dither effects.
 struct HighlandsStyles {
     canvas_bg: ui.StyleId,
     topbar: ui.StyleId,
     rail: ui.StyleId,
+    rail_right: ui.StyleId,
     pane: ui.StyleId,
+    pane_hdr: ui.StyleId,
+    pane_body: ui.StyleId,
+    composer_dock: ui.StyleId,
     card: ui.StyleId,
     card_active: ui.StyleId,
     card_alert: ui.StyleId,
     card_handoff: ui.StyleId,
     hairline: ui.StyleId,
+    v_hairline: ui.StyleId,
     btn_primary: ui.StyleId,
     btn_secondary: ui.StyleId,
     btn_selected: ui.StyleId,
     btn_danger: ui.StyleId,
+    btn_ghost: ui.StyleId,
+    btn_row: ui.StyleId,
+    btn_row_active: ui.StyleId,
     btn_tab: ui.StyleId,
     btn_tab_active: ui.StyleId,
     title_lg: ui.StyleId,
@@ -61,127 +69,158 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
     HighlandsStyles {
         canvas_bg: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_canvas)),
-            pad: ui.Insets.all(10.0),
+            pad: ui.Insets.all(0.0),
         }),
         topbar: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_surface)),
-            border: .Some(hl_color(ht.border_subtle)),
-            border_w: 1.0,
-            radius: 8.0,
-            pad: ui.Insets.xy(12.0, 8.0),
+            bg: .Some(hl_color(0x141414u32)),
+            pad: ui.Insets.xy(14.0, 7.0),
         }),
         rail: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_surface)),
-            border: .Some(hl_color(ht.border_subtle)),
-            border_w: 1.0,
-            radius: 10.0,
-            pad: ui.Insets.all(10.0),
+            bg: .Some(hl_color(0x131313u32)),
+            pad: ui.Insets.xy(10.0, 12.0),
+        }),
+        rail_right: v.style(ui.Style {
+            bg: .Some(hl_color(0x131313u32)),
+            pad: ui.Insets.all(0.0),
         }),
         pane: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_subtle)),
-            border_w: 1.0,
-            radius: 10.0,
-            pad: ui.Insets.all(12.0),
+            bg: .Some(hl_color(ht.bg_canvas)),
+            pad: ui.Insets.all(0.0),
+        }),
+        pane_hdr: v.style(ui.Style {
+            bg: .Some(hl_color(0x181818u32)),
+            pad: ui.Insets.xy(24.0, 12.0),
+        }),
+        pane_body: v.style(ui.Style {
+            bg: .Some(hl_color(ht.bg_canvas)),
+            pad: ui.Insets.xy(24.0, 10.0),
+        }),
+        composer_dock: v.style(ui.Style {
+            bg: .Some(hl_color(0x1c1c1cu32)),
+            pad: ui.Insets.xy(24.0, 12.0),
         }),
         card: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_surface)),
             border: .Some(hl_color(ht.border_subtle)),
             border_w: 1.0,
             radius: 8.0,
-            pad: ui.Insets.all(10.0),
+            pad: ui.Insets.xy(12.0, 10.0),
         }),
         card_active: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.border_active)),
-            border_w: 1.0,
-            radius: 8.0,
-            pad: ui.Insets.all(10.0),
-        }),
-        card_alert: v.style(ui.Style {
             bg: .Some(hl_color(ht.bg_elevated)),
             border: .Some(hl_color(ht.border_active)),
             border_w: 1.0,
             radius: 8.0,
-            pad: ui.Insets.all(12.0),
+            pad: ui.Insets.xy(12.0, 10.0),
+        }),
+        card_alert: v.style(ui.Style {
+            bg: .Some(hl_color(0x1d1d1du32)),
+            border: .Some(hl_color(0x2e2e2eu32)),
+            border_w: 1.0,
+            radius: 10.0,
+            pad: ui.Insets.xy(14.0, 12.0),
         }),
         card_handoff: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_surface)),
-            border: .Some(hl_color(ht.border_subtle)),
+            bg: .Some(hl_color(0x171717u32)),
+            border: .Some(hl_color(0x242424u32)),
             border_w: 1.0,
             radius: 8.0,
-            pad: ui.Insets.all(10.0),
+            pad: ui.Insets.xy(11.0, 10.0),
         }),
         hairline: v.style(ui.Style {
             bg: .Some(hl_color(ht.border_subtle)),
         }),
+        v_hairline: v.style(ui.Style {
+            bg: .Some(hl_color(ht.border_subtle)),
+        }),
+        // OpenCode inverse high-contrast primary button (monochrome, zero red)
         btn_primary: v.style(ui.Style {
-            bg: .Some(hl_color(ht.accent_primary)),
-            hover_bg: .Some(hl_color(ht.accent_bright)),
-            pressed_bg: .Some(hl_color(botlib.highlands.COL_CRIMSON)),
-            color: .Some(hl_color(ht.text_primary)),
+            bg: .Some(hl_color(botlib.highlands.COL_NATIVE_INVERSE_BG)),
+            hover_bg: .Some(hl_color(0xffffffu32)),
+            pressed_bg: .Some(hl_color(0xd4d4d4u32)),
+            color: .Some(hl_color(botlib.highlands.COL_NATIVE_INVERSE_FG)),
             font: ui.Font.sized(13.0, 0),
             radius: 7.0,
-            pad: ui.Insets.xy(12.0, 6.0),
+            pad: ui.Insets.xy(14.0, 6.0),
         }),
         btn_secondary: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            hover_bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.border_subtle)),
-            hover_border: .Some(hl_color(ht.border_active)),
+            bg: .Some(hl_color(0x202020u32)),
+            hover_bg: .Some(hl_color(0x2a2a2au32)),
+            border: .Some(hl_color(0x2d2d2du32)),
+            hover_border: .Some(hl_color(0x3a3a3au32)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(10.0, 5.0),
+        }),
+        btn_selected: v.style(ui.Style {
+            bg: .Some(hl_color(0x262626u32)),
+            hover_bg: .Some(hl_color(0x2e2e2eu32)),
+            border: .Some(hl_color(0x363636u32)),
+            border_w: 1.0,
+            color: .Some(hl_color(ht.text_primary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(10.0, 5.0),
+        }),
+        btn_danger: v.style(ui.Style {
+            bg: .Some(hl_color(0x1c1c1cu32)),
+            hover_bg: .Some(hl_color(0x2a2222u32)),
+            border: .Some(hl_color(0x2c2c2cu32)),
+            hover_border: .Some(hl_color(0x4a3232u32)),
             border_w: 1.0,
             color: .Some(hl_color(ht.text_secondary)),
             font: ui.Font.sized(12.5, 0),
-            radius: 7.0,
-            pad: ui.Insets.xy(10.0, 6.0),
+            radius: 6.0,
+            pad: ui.Insets.xy(10.0, 5.0),
         }),
-        btn_selected: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            hover_bg: .Some(hl_color(ht.border_active)),
-            border: .Some(hl_color(ht.border_active)),
-            border_w: 1.0,
+        btn_ghost: v.style(ui.Style {
+            bg: .None,
+            hover_bg: .Some(hl_color(0x222222u32)),
+            color: .Some(hl_color(ht.text_secondary)),
+            font: ui.Font.sized(12.0, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(8.0, 5.0),
+        }),
+        btn_row: v.style(ui.Style {
+            bg: .None,
+            hover_bg: .Some(hl_color(0x1f1f1fu32)),
+            color: .Some(hl_color(ht.text_secondary)),
+            font: ui.Font.sized(12.5, 0),
+            radius: 6.0,
+            pad: ui.Insets.xy(8.0, 5.0),
+        }),
+        btn_row_active: v.style(ui.Style {
+            bg: .Some(hl_color(0x242424u32)),
+            hover_bg: .Some(hl_color(0x2a2a2au32)),
             color: .Some(hl_color(ht.text_primary)),
             font: ui.Font.sized(12.5, 0),
-            radius: 7.0,
-            pad: ui.Insets.xy(10.0, 6.0),
-        }),
-        btn_danger: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            hover_bg: .Some(hl_color(botlib.highlands.COL_WINE)),
-            border: .Some(hl_color(ht.border_active)),
-            hover_border: .Some(hl_color(ht.accent_primary)),
-            border_w: 1.0,
-            color: .Some(hl_color(ht.accent_soft)),
-            font: ui.Font.sized(12.5, 0),
-            radius: 7.0,
-            pad: ui.Insets.xy(10.0, 6.0),
+            radius: 6.0,
+            pad: ui.Insets.xy(8.0, 5.0),
         }),
         btn_tab: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_surface)),
-            hover_bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_subtle)),
-            border_w: 1.0,
+            bg: .None,
+            hover_bg: .Some(hl_color(0x202020u32)),
             color: .Some(hl_color(ht.text_muted)),
             font: ui.Font.sized(12.0, 0),
             radius: 6.0,
             pad: ui.Insets.xy(8.0, 5.0),
         }),
         btn_tab_active: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            hover_bg: .Some(hl_color(ht.border_active)),
-            border: .Some(hl_color(ht.border_active)),
-            border_w: 1.0,
+            bg: .Some(hl_color(0x242424u32)),
+            hover_bg: .Some(hl_color(0x2c2c2cu32)),
             color: .Some(hl_color(ht.text_primary)),
             font: ui.Font.sized(12.0, 0),
             radius: 6.0,
             pad: ui.Insets.xy(8.0, 5.0),
         }),
         title_lg: v.style(ui.Style {
-            font: ui.Font.sized(18.0, 0),
+            font: ui.Font.sized(15.5, 0),
             color: .Some(hl_color(ht.text_primary)),
         }),
         title_md: v.style(ui.Style {
-            font: ui.Font.sized(14.5, 0),
+            font: ui.Font.sized(14.0, 0),
             color: .Some(hl_color(ht.text_primary)),
         }),
         section_hdr: v.style(ui.Style {
@@ -189,11 +228,11 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.text_muted)),
         }),
         body: v.style(ui.Style {
-            font: ui.Font.sized(13.0, 0),
-            color: .Some(hl_color(ht.text_secondary)),
+            font: ui.Font.sized(13.5, 0),
+            color: .Some(hl_color(0xd4d4d4u32)),
         }),
         body_bright: v.style(ui.Style {
-            font: ui.Font.sized(13.0, 0),
+            font: ui.Font.sized(13.5, 0),
             color: .Some(hl_color(ht.text_primary)),
         }),
         muted: v.style(ui.Style {
@@ -201,68 +240,67 @@ fn highlands_styles<Msg>(mut v: ui.View<Msg>) -> HighlandsStyles {
             color: .Some(hl_color(ht.text_muted)),
         }),
         badge_ok: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_subtle)),
+            bg: .Some(hl_color(0x1b221du32)),
+            border: .Some(hl_color(0x27362bu32)),
             border_w: 1.0,
             radius: 5.0,
-            pad: ui.Insets.xy(7.0, 3.0),
+            pad: ui.Insets.xy(7.0, 2.0),
             font: ui.Font.sized(11.0, 0),
             color: .Some(hl_color(ht.status_ok)),
         }),
         badge_warn: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_subtle)),
+            bg: .Some(hl_color(0x242017u32)),
+            border: .Some(hl_color(0x383121u32)),
             border_w: 1.0,
             radius: 5.0,
-            pad: ui.Insets.xy(7.0, 3.0),
+            pad: ui.Insets.xy(7.0, 2.0),
             font: ui.Font.sized(11.0, 0),
             color: .Some(hl_color(ht.status_warn)),
         }),
         badge_err: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_active)),
+            bg: .Some(hl_color(0x261a1au32)),
+            border: .Some(hl_color(0x3c2727u32)),
             border_w: 1.0,
             radius: 5.0,
-            pad: ui.Insets.xy(7.0, 3.0),
+            pad: ui.Insets.xy(7.0, 2.0),
             font: ui.Font.sized(11.0, 0),
-            color: .Some(hl_color(ht.accent_soft)),
+            color: .Some(hl_color(ht.status_err)),
         }),
         badge_role: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_elevated)),
-            border: .Some(hl_color(ht.border_subtle)),
+            bg: .Some(hl_color(0x1d1d1du32)),
+            border: .Some(hl_color(0x282828u32)),
             border_w: 1.0,
             radius: 5.0,
             pad: ui.Insets.xy(6.0, 2.0),
             font: ui.Font.sized(11.0, 0),
             color: .Some(hl_color(ht.text_muted)),
         }),
+        // OpenCode-style user prompt block (quiet raised gray)
         user_bubble: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_selected)),
-            border: .Some(hl_color(ht.border_active)),
+            bg: .Some(hl_color(0x1f1f1fu32)),
+            border: .Some(hl_color(0x2a2a2au32)),
             border_w: 1.0,
             radius: 8.0,
-            pad: ui.Insets.all(10.0),
+            pad: ui.Insets.xy(14.0, 10.0),
             color: .Some(hl_color(ht.text_primary)),
         }),
+        // OpenCode-style assistant prose: open, borderless on the #161616 canvas
         bot_bubble: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_surface)),
-            border: .Some(hl_color(ht.border_subtle)),
-            border_w: 1.0,
-            radius: 8.0,
-            pad: ui.Insets.all(10.0),
-            color: .Some(hl_color(ht.text_secondary)),
+            bg: .None,
+            pad: ui.Insets.xy(2.0, 4.0),
+            color: .Some(hl_color(0xd8d8d8u32)),
         }),
         tool_bubble: v.style(ui.Style {
-            bg: .Some(hl_color(ht.bg_canvas)),
-            border: .Some(hl_color(ht.border_subtle)),
+            bg: .Some(hl_color(0x1a1a1au32)),
+            border: .Some(hl_color(0x252525u32)),
             border_w: 1.0,
             radius: 6.0,
-            pad: ui.Insets.all(8.0),
-            color: .Some(hl_color(ht.text_muted)),
+            pad: ui.Insets.xy(12.0, 8.0),
+            color: .Some(hl_color(ht.text_secondary)),
         }),
-        mark_bright: v.style(ui.Style { bg: .Some(hl_color(ht.accent_bright)) }),
-        mark_mid: v.style(ui.Style { bg: .Some(hl_color(ht.accent_primary)) }),
-        mark_deep: v.style(ui.Style { bg: .Some(hl_color(botlib.highlands.COL_CLAY)) }),
+        mark_bright: v.style(ui.Style { bg: .Some(hl_color(0xedededu32)) }),
+        mark_mid: v.style(ui.Style { bg: .Some(hl_color(0x9a9a9au32)) }),
+        mark_deep: v.style(ui.Style { bg: .Some(hl_color(0x555555u32)) }),
     }
 }
 
@@ -351,6 +389,11 @@ pub fn highlands_canonical_palette() -> Vec<u32> {
         botlib.highlands.COL_PALE,
         botlib.highlands.COL_SNOW,
         botlib.highlands.COL_IVORY,
+        // Monochrome theme-background tonal ladder stops for panel cover-over & skyline effects
+        0x101010u32, 0x121212u32, 0x141414u32, 0x161616u32, 0x171717u32, 0x181818u32,
+        0x1a1a1au32, 0x1b1b1bu32, 0x1d1d1du32, 0x1e1e1eu32, 0x202020u32, 0x212121u32,
+        0x242424u32, 0x262626u32, 0x282828u32, 0x2c2c2cu32, 0x2e2e2eu32, 0x343434u32,
+        0x3b3b3bu32, 0x484848u32, 0x5c5c5cu32, 0x808080u32, 0xa0a0a0u32, 0xedededu32,
     ]
 }
 
@@ -364,13 +407,12 @@ priv fn ridge_height(base: f32, amp: f32, x: u32, cols: u32, phase: f32) -> i32 
     std.f32.floor(h).to_i32()
 }
 
-/// Deterministic Hudson Highlands skyline, crimson eclipse, stepped mountain ridges,
-/// beacon spire, and dithered Hudson river reflection — strictly using discrete
-/// `botlib.highlands` stops and Bayer ordered dithering (zero `mix_srgb`, zero random grain).
+/// Deterministic monochrome Hudson Highlands skyline rendered strictly in the
+/// theme's background tonal ladder using Bayer 4x4/8x8 ordered dithering (zero red, zero grain).
 pub fn skyline_grid(cols: u32, rows: u32) -> Vec<u32> {
     if cols == 0u32 || rows == 0u32 { return [] }
-    let sky_stops = botlib.highlands.ramp_sky()
-    let water_stops = ramp_water_down()
+    let sky_stops = botlib.highlands.ramp_monochrome_sky()
+    let water_stops: Vec<u32> = [0x2e2e2eu32, 0x242424u32, 0x1d1d1du32, 0x171717u32, 0x121212u32]
     let total = (cols * rows).to_u64()
     let out = Vec.with_capacity<u32>(total)
 
@@ -393,21 +435,14 @@ pub fn skyline_grid(cols: u32, rows: u32) -> Vec<u32> {
         let x = 0u32
         while x < cols {
             let xi = x.to_i32()
-            let col = botlib.highlands.COL_INK
+            let col = 0x121212u32
             if y < horizon {
-                // 1. Ordered Bayer 8x8 dithered crimson-to-ink sky
                 col = botlib.highlands.dither_color_8x8(x, y, y, horizon_span, sky_stops)
 
-                // 2. Deterministic crisp stars in upper dark sky (no random grain)
                 if y < horizon / 3u32 && ((x * 37u32 + y * 91u32 + 13u32) % 197u32) == 0u32 {
-                    col = if (x + y) % 3u32 == 0u32 {
-                        botlib.highlands.COL_IVORY
-                    } else {
-                        botlib.highlands.COL_SNOW
-                    }
+                    col = if (x + y) % 3u32 == 0u32 { 0xa0a0a0u32 } else { 0x5c5c5cu32 }
                 }
 
-                // 3. Crimson eclipse with Bayer-dithered outer halo
                 let dx = xi - ec_x
                 let dy = yi - ec_y
                 let d2 = dx * dx + dy * dy
@@ -418,62 +453,59 @@ pub fn skyline_grid(cols: u32, rows: u32) -> Vec<u32> {
                         let my = dy + std.num.max<i32>(1, ec_r / 5)
                         let dark_r = (ec_r * 85) / 100
                         if mx * mx + my * my <= dark_r * dark_r {
-                            col = botlib.highlands.COL_ECLIPSE_DARK
+                            col = 0x121212u32
                         } else if dx > 0 && dy > 0 && d2 >= (ec_r - 1) * (ec_r - 1) {
-                            col = botlib.highlands.COL_WARM
+                            col = 0xedededu32
                         } else {
-                            col = botlib.highlands.COL_RED
+                            col = 0x808080u32
                         }
                     } else {
                         let ring_pos = (dist - ec_r.to_f32()).to_u32()
                         let ring_span = std.num.max<u32>(1u32, (corona_r - ec_r).to_u32())
-                        col = botlib.highlands.dither_pair_4x4(x, y, ring_pos, ring_span, botlib.highlands.COL_FIRE, col)
+                        col = botlib.highlands.dither_pair_4x4(x, y, ring_pos, ring_span, 0x484848u32, col)
                     }
                 }
 
-                // 4. Layered Hudson Highlands mountain ridges (discrete stops + lit rim)
                 let r_far = ridge_height(horizon.to_f32() * 0.72, rows.to_f32() * 0.14, x, cols, 0.35)
                 let r_mid = ridge_height(horizon.to_f32() * 0.80, rows.to_f32() * 0.12, x, cols, 2.15)
                 let r_near = ridge_height(horizon.to_f32() * 0.86, rows.to_f32() * 0.10, x, cols, 1.45)
                 let r_fore = ridge_height(horizon.to_f32() * 0.93, rows.to_f32() * 0.06, x, cols, 3.60)
 
                 if yi >= r_far {
-                    col = if yi == r_far { botlib.highlands.COL_ROSE } else { botlib.highlands.COL_RIDGE_FAR }
+                    col = if yi == r_far { 0x484848u32 } else { 0x2e2e2eu32 }
                 }
                 if yi >= r_mid {
-                    col = if yi == r_mid { botlib.highlands.COL_CLAY } else { botlib.highlands.COL_RIDGE_MID }
+                    col = if yi == r_mid { 0x3b3b3bu32 } else { 0x242424u32 }
                 }
                 if yi >= r_near {
-                    col = if yi == r_near { botlib.highlands.COL_CRIMSON } else { botlib.highlands.COL_RIDGE_NEAR }
+                    col = if yi == r_near { 0x2e2e2eu32 } else { 0x1b1b1bu32 }
                 }
                 if yi >= r_fore {
-                    col = botlib.highlands.COL_RIDGE_FORE
+                    col = 0x141414u32
                 }
 
-                // 5. Beacon tower + crisp pixel pulse on left ridge
                 if xi == beacon_x && yi >= beacon_y && yi <= beacon_y + 4 {
-                    col = botlib.highlands.COL_RIDGE_DARK
+                    col = 0x242424u32
                 }
                 let bdx = if xi >= beacon_x { xi - beacon_x } else { beacon_x - xi }
                 let bdy = if yi >= beacon_y { yi - beacon_y } else { beacon_y - yi }
                 if bdx == 0 && bdy == 0 {
-                    col = botlib.highlands.COL_IVORY
+                    col = 0xedededu32
                 } else if bdx + bdy == 1 {
-                    col = botlib.highlands.COL_RED
+                    col = 0x808080u32
                 } else if bdx + bdy == 2 {
-                    col = botlib.highlands.dither_pair_4x4(x, y, 1u32, 2u32, botlib.highlands.COL_FIRE, col)
+                    col = botlib.highlands.dither_pair_4x4(x, y, 1u32, 2u32, 0x484848u32, col)
                 }
             } else {
-                // 6. Bayer 4x4 dithered Hudson river water + eclipse shimmer column
                 let wy = y - horizon
                 col = botlib.highlands.dither_color_4x4(x, y, wy, water_span, water_stops)
                 let dx_abs = if xi >= ec_x { xi - ec_x } else { ec_x - xi }
                 let half_ref = std.num.max<i32>(2, ec_r - (wy / 4u32).to_i32())
                 if dx_abs <= half_ref {
                     let ref_col = if dx_abs <= half_ref / 2 && (wy % 2u32) == 0u32 {
-                        botlib.highlands.COL_WARM
+                        0x808080u32
                     } else {
-                        botlib.highlands.COL_RED
+                        0x484848u32
                     }
                     col = botlib.highlands.dither_pair_4x4(x, y, dx_abs.to_u32(), (half_ref + 1).to_u32(), ref_col, col)
                 }
@@ -556,7 +588,30 @@ pub fn hairline_divider<Msg>(mut v: ui.View<Msg>, key: str, st: HighlandsStyles)
     v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st.hairline })
 }
 
-/// Crisp horizontal Bayer-dithered crimson/ink pixel divider.
+/// Calm 1px vertical hairline divider separating flush OpenCode-style panes.
+pub fn vertical_hairline<Msg>(mut v: ui.View<Msg>, key: str, st: HighlandsStyles) {
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: st.v_hairline })
+}
+
+/// Vertical background-toned Bayer 8x8 dither fade where a top header/panel covers over scrolling content.
+pub fn panel_cover_down<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32) {
+    let stops = botlib.highlands.ramp_panel_cover_down()
+    dither_band_canvas(mut v, key, width, height, 2.0, true, true, stops)
+}
+
+/// Vertical background-toned Bayer 8x8 dither fade where a bottom docked panel/composer covers over scroll content.
+pub fn panel_cover_up<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32) {
+    let stops = botlib.highlands.ramp_panel_cover_up()
+    dither_band_canvas(mut v, key, width, height, 2.0, true, true, stops)
+}
+
+/// Subtle vertical background-toned Bayer 8x8 surface sheen on top of covering/elevated panels & approval docks.
+pub fn panel_cover_sheen<Msg>(mut v: ui.View<Msg>, key: str, width: f32, height: f32) {
+    let stops = botlib.highlands.ramp_panel_sheen()
+    dither_band_canvas(mut v, key, width, height, 2.0, true, true, stops)
+}
+
+/// Crisp horizontal Bayer-dithered monochrome divider.
 pub fn dither_divider<Msg>(mut v: ui.View<Msg>, key: str, width: f32) {
     let stops = botlib.highlands.ramp_native_accent()
     dither_band_canvas(mut v, key, width, 4.0, 2.0, false, false, stops)
